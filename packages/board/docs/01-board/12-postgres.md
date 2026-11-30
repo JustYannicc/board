@@ -1,6 +1,6 @@
 ---
 title: Postgres boards
-description: "`postgres()` keeps a board on Postgres: its log and its tables in one database, shared by every instance that serves it, and its files in a blob store. It's how you host a board yourself, on Vercel or any Node server."
+description: "`postgres()` keeps a board on Postgres: its log and its tables in one database, shared by every instance that serves it, and its files in a blob store. It's how you bring your own backend, on Vercel or any Node server."
 ---
 
 ## A board on your database
@@ -54,8 +54,8 @@ psql "$DATABASE_URL" -f node_modules/@vercel/board/sql/postgres/schema.sql
   which can use up a database's direct connections.
 - **Attachments live in `blob`,** which it requires: see [Files](#files).
 - **It passes the whole [conformance](../04-reference/05-conformance.md) kit,**
-  schedules, tasks, and attachments included, so `vb` works against it with
-  `--url` or `BOARD_URL`.
+  schedules, tasks, and attachments included, so `vercel board` works against
+  it with `--url` or `BOARD_URL`, and so does `vb`.
 
 Who may use it is `board()`'s, as on any board this deployment keeps: on
 Vercel, the team's people and the project's own deployments. Off Vercel, set

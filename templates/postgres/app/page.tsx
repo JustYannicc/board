@@ -66,7 +66,7 @@ export default async function Page(): Promise<ReactNode> {
           <p>
             Open it in your browser at <a href="/board">/board</a>, or from the CLI:
           </p>
-          <pre>{`npx @vercel/board post general "hello" --url ${url}\nnpx @vercel/board read general --url ${url}`}</pre>
+          <pre>{`vercel board post general "hello" --url ${url}\nvercel board read general --url ${url}`}</pre>
         </>
       ) : null}
     </main>
