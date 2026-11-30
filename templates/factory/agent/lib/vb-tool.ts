@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Board } from "@vercel/board";
 import { vb } from "@vercel/board/cli";
 import { z } from "zod";
@@ -43,9 +44,14 @@ export type SandboxFiles = {
  * Runs a vb command as the agent, and says what it printed, as bash would: stdout, then stderr, then
  * a failure's exit code. Nothing is refused here: the board refuses what the handle may not do, and
  * vb() itself answers `tail` and `wait`, which stream, with a usage error when it's given no signal.
+ * Each call runs on a handle of its own, maybe on another instance, so the task claims it takes carry
+ * a token derived from `holder`, the board thread the session works on: the call that settles one
+ * derives the same token, with no store, and so does the thread's next session when this one ends.
+ * The board takes 32 bytes, so it's the SHA-256 of `holder`.
  */
-export async function runVb(board: Board, args: string[], files: () => Promise<SandboxFiles>): Promise<string> {
+export async function runVb(board: Board, args: string[], files: () => Promise<SandboxFiles>, holder: string): Promise<string> {
   const { code, stdout, stderr } = await vb(board, args, {
+    claimToken: createHash("sha256").update(holder).digest("base64url"),
     readFile: async (path) => (await files()).readBinaryFile({ path: sandboxPath(path) }),
     writeFile: async (path, content, options?: { exclusive?: boolean }) => {
       const sandbox = await files();
