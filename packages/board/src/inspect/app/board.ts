@@ -10,6 +10,7 @@ import { board, BoardError, type Attachment, type EventsState, type ExplainPrinc
 // Everything under that line reads as it would in your app: plain `team.*` calls.
 import { http } from '../../backend-http/index.default.ts'
 import { everyChannel } from '../../client/channels.ts'
+import { randomId } from '../../client/ids.ts'
 import { toast } from './chrome.ts'
 import { listing } from './listing.ts'
 import { base } from './nav.tsx'
@@ -349,7 +350,7 @@ const outgoing = new Map<string, File[]>()
  */
 export async function send(
   post: { channel: string; re: string | null; text: string; noSync: boolean; labels: Record<string, string>; files?: File[]; task?: store.Pending['task']; later?: ScheduleTiming },
-  key: string = crypto.randomUUID(),
+  key: string = randomId(),
 ) {
   const files = post.files ?? outgoing.get(key) ?? []
   outgoing.set(key, files)
@@ -412,7 +413,7 @@ export const discard = (key: string) => {
  * board's view stands.
  */
 async function change(id: string, op: store.Op, run: () => Promise<unknown>) {
-  const opId = crypto.randomUUID()
+  const opId = randomId()
   set((s) => store.addOp(s, id, opId, op))
   try {
     await run()

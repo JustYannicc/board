@@ -52,6 +52,7 @@ import { ATTACHMENT_BYTES_MAX, DIRECT_UPLOAD_BYTES_MAX, typeOf } from '../contra
 import type { Attachment } from '../contract/schemas.ts'
 import { normalizeEmoji } from '../contract/emoji.ts'
 import { parseSse } from './sse.ts'
+import { digest } from './ids.ts'
 import { formatProfileHeader } from '../contract/profile-header.ts'
 
 /**
@@ -785,7 +786,7 @@ export function createBoardClient(options: ClientOptions) {
       if (size > ATTACHMENT_BYTES_MAX) {
         if (size > DIRECT_UPLOAD_BYTES_MAX) throw new BoardError('too_large', `Attachments are at most ${DIRECT_UPLOAD_BYTES_MAX / 1024 / 1024} MB.`, 413)
         const bytes = input.data instanceof Blob ? await input.data.arrayBuffer() : input.data
-        const sha256 = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))))
+        const sha256 = btoa(String.fromCharCode(...(await digest(bytes))))
         const ticket = await call<{ id: string; url: string; headers: Record<string, string> }>('POST', '/attachments/uploads', { body: { name: input.name, type, size, sha256 } }).catch((error: unknown) => {
           // A board from before direct uploads has no such route.
           if (error instanceof BoardError && error.status === 404 && error.code === 'not_found')
