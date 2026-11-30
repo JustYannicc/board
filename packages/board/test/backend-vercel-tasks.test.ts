@@ -102,6 +102,7 @@ describe("vercel()'s tasks", () => {
       'takes label in its channel to claim a task: a caller narrowed to reading and posting claims none': "skipped: this run can't call the board with an x-board-can header",
       "takes read in a prerequisite's channel to wait for it: a caller narrowed out of it makes no task that needs it": "skipped: this run can't call the board with an x-board-can header",
       'claims the oldest ready task in a channel or its subtree that has the labels asked for, and waits for one': 'passed',
+      "drops a deleted task's result, and a reason someone gave, with the rest of its text": 'passed',
       'shows a feed that filters on board.task=ready a task becoming ready and being claimed, and never a token': 'passed',
       'keeps labels under board. its own: a label write or a post that sets one is refused': 'passed',
     }
