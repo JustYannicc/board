@@ -3,7 +3,7 @@ import type { BoardEventView, MessageView, ScheduleView, SchemaView, TaskView } 
 import { block } from '../src/contract/blocks.ts'
 import * as store from '../src/inspect/app/store.ts'
 import { continues } from '../src/inspect/app/store.ts'
-import { boardWords, cadence, clock, laterFields, localInput, principalName, refusal, span, timingWords, until } from '../src/inspect/app/words.ts'
+import { boardWords, cadence, clock, laterFields, laterTiming, localInput, principalName, refusal, span, timingWords, until } from '../src/inspect/app/words.ts'
 
 const ME = 'vercel:user:u_julian'
 
@@ -527,6 +527,19 @@ describe('the inspector store', () => {
     expect(laterFields(null)).toEqual({ after: '', at: '', every: '', times: '' })
     expect(timingWords({ in: '2h', every: '1d' })).toBe('in 2h, every 1d')
     expect(timingWords({ every: '7d' })).toBe('every 7d')
+  })
+
+  it('sends a count as typed, so the board refuses one it would not take instead of the form dropping it', () => {
+    const daily = { after: '', at: '', every: '1d' }
+    expect(laterTiming({ ...daily, times: '2' })).toEqual({ every: '1d', times: 2 })
+    expect(laterTiming({ ...daily, times: '0' })).toEqual({ every: '1d', times: 0 })
+    // Reopened, the form shows the count it has, 0 included, so setting it again sends it again.
+    expect(laterTiming(laterFields({ every: '1d', times: 0 }))).toEqual({ every: '1d', times: 0 })
+    expect(laterTiming({ ...daily, times: '-2' })).toEqual({ every: '1d', times: -2 })
+    expect(laterTiming({ ...daily, times: '2.5' })).toEqual({ every: '1d', times: 2.5 })
+    expect(laterTiming({ ...daily, times: '' })).toEqual({ every: '1d' })
+    // A count means nothing without a repeat.
+    expect(laterTiming({ after: '2h', at: '', every: '', times: '3' })).toEqual({ in: '2h' })
   })
 
   it("reads every shape a schema's property takes, a bare true or false included", () => {

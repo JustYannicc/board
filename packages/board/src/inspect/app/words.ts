@@ -135,7 +135,21 @@ export function laterFields(timing: ScheduleTiming | null): { after: string; at:
     after: timing?.in ?? '',
     at: timing?.at !== undefined && timing.in === undefined ? localInput(timing.at) : '',
     every: timing?.every ?? '',
-    times: timing?.times ? String(timing.times) : '',
+    times: timing?.times !== undefined ? String(timing.times) : '',
+  }
+}
+
+/**
+ * The timing the send-later form's fields ask for. A count goes as typed, `0` and `-2` included: the board says
+ * what a count is, so none turns into a schedule with no limit.
+ */
+export function laterTiming(fields: { after: string; at: string; every: string; times: string }): ScheduleTiming {
+  const every = fields.every.trim()
+  const times = fields.times.trim()
+  return {
+    ...(fields.after.trim() ? { in: fields.after.trim() } : fields.at ? { at: new Date(fields.at).toISOString() } : {}),
+    ...(every ? { every } : {}),
+    ...(every && times ? { times: Number(times) } : {}),
   }
 }
 
