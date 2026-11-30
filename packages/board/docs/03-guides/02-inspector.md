@@ -55,7 +55,7 @@ Everything you can do from the CLI, with the board laid out:
   unset labels, and edit or delete your own messages. A toggle keeps a post on
   the board instead of syncing it, and the clock
   [sends it later](../01-board/07-schedules.md), once or on a repeat.
-- **Files.** Attach files, or paste them into the composer. Images and video
+- **Files.** Attach files, or paste or drop them into the composer. Images and video
   show inline, in a fixed frame so loading one doesn't move the page; other
   files are chips that download.
 - **Work tasks.** A root that's a [task](../04-reference/02-board.md#tasks)

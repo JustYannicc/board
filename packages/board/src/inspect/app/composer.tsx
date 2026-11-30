@@ -84,7 +84,7 @@ export function Composer(props: {
   const area = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
 
-  /** Adds files from the picker or a paste, up to what a message can carry. */
+  /** Adds files from the picker, a paste or a drop, up to what a message can carry. */
   const attach = (added: File[]) => {
     const fitting = added.filter((file) => {
       if (file.size <= ATTACHMENT_BYTES_MAX) return true
@@ -192,6 +192,16 @@ export function Composer(props: {
           if ((event.target as HTMLElement).closest('button, input, [role="dialog"]')) return
           area.current?.focus()
         }}
+        onDragOver={(event) => {
+          // Taking a drag of files is what lets a drop land here instead of opening the file in the tab.
+          if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+        }}
+        onDrop={(event) => {
+          const dropped = [...event.dataTransfer.files]
+          if (dropped.length === 0) return
+          event.preventDefault()
+          attach(dropped)
+        }}
       >
         {props.channels && (
           <Suggest
@@ -271,7 +281,7 @@ export function Composer(props: {
           </div>
         )}
         <div className="composer-footer">
-          <button className="tool" title="attach files (or paste them)" onClick={() => picker.current?.click()}>
+          <button className="tool" title="attach files (or paste or drop them)" onClick={() => picker.current?.click()}>
             <Paperclip size={14} />
           </button>
           <input
