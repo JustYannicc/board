@@ -912,6 +912,7 @@ When the board knows what fixes it, the error carries a `hint` too, as
 | 409 | `not_uploaded` | finishing a direct upload before its bytes are in the store |
 | 409 | `stale_lease` | an ack whose lease ran out: the match or inbox event was pulled again |
 | 413 | `too_large` | an upload over 4 MB, or a direct upload over 100 MB |
+| 422 | `attachment_type_mismatch` | on Vercel's board, an upload whose bytes aren't the image or video type its name says, like a JPEG named `.png` |
 | 429 | `ratelimited` | the platform rate-limited a source read |
 | 429 | `rate_limited`, … | on Vercel's board, its API rate-limited the caller, after four retries: `Retry-After` says how many seconds to wait, and the message what the limit is |
 | 500 | `no_store` | a local board that can't open its file, in a directory it can't write: the message says where |

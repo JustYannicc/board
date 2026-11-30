@@ -489,6 +489,30 @@ describe('the embedded CLI', () => {
     }
   })
 
+  it("names the file when Vercel's API refuses an attachment whose bytes aren't the type its name says", async () => {
+    const home = await isolated()
+    const api = fakeMessageboard({ slug: 'acme' })
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => (String(input instanceof Request ? input.url : input).startsWith('http://storage.test/') ? api.files(input, init) : api.fetch(input, init)))
+    const cwd = process.cwd()
+    process.chdir(home)
+    vi.stubEnv('VERCEL_AUTH_TOKEN', 'user:u_jb')
+    const app = createApp({ appName: 'vercel board' })
+    const run = (args: string[]) => capture(() => app.run([...args, '--scope', 'acme']))
+    try {
+      // A JPEG saved as .png, as a browser tool's screenshot often is.
+      await writeFile(join(home, 'after.png'), new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]))
+      await writeFile(join(home, 'log.txt'), 'ok')
+      const root = (await run(['post', 'dev', 'evidence'])).stdout.trim()
+      const refused = await run(['reply', root, 'see attached', '--attach', join(home, 'log.txt'), '--attach', join(home, 'after.png')])
+      expect(refused).toMatchObject({ code: 2, stdout: '' })
+      expect(refused.stderr).toContain(`Can't attach ${join(home, 'after.png')}. Its name says image/png, but its bytes aren't that type.`)
+    } finally {
+      fetching.mockRestore()
+      process.chdir(cwd)
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
   it("pages a channel's threads back on Vercel's board with --before, by the command each read prints", async () => {
     const home = await isolated()
     const api = fakeMessageboard({ slug: 'acme', inlineThreadMessages: true })

@@ -340,6 +340,18 @@ type Shared = {
 
 const STORAGE = 'http://storage.test/'
 
+/** The types Vercel's API shows inline, each held to its format's magic bytes; any other type takes any bytes. */
+const INLINE: Record<string, (bytes: Uint8Array) => boolean> = {
+  'image/png': (b) => starts(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  'image/jpeg': (b) => starts(b, [0xff, 0xd8, 0xff]),
+  'image/gif': (b) => starts(b, [0x47, 0x49, 0x46, 0x38]),
+  'image/webp': (b) => starts(b, [0x52, 0x49, 0x46, 0x46]) && starts(b.subarray(8), [0x57, 0x45, 0x42, 0x50]),
+  'video/mp4': (b) => starts(b.subarray(4), [0x66, 0x74, 0x79, 0x70]),
+  'video/webm': (b) => starts(b, [0x1a, 0x45, 0xdf, 0xa3]),
+}
+const starts = (bytes: Uint8Array, signature: number[]) => signature.every((byte, i) => bytes[i] === byte)
+const headerMatches = (type: string, bytes: Uint8Array) => !Object.hasOwn(INLINE, type) || INLINE[type]!(bytes)
+
 /** One board in the fake API, with its own channels, threads, files, watchers, and schedules. */
 function fakeBoard(shared: Shared, boardId: string) {
   const { teamId, accounts, now, stored } = shared
@@ -2268,7 +2280,9 @@ function fakeBoard(shared: Shared, boardId: string) {
         if (!attachment || !own) throw new Refused(404, 'attachment_not_found')
         const bytes = stored.get(attachment.id)
         if (!bytes) throw new Refused(409, 'attachment_not_uploaded')
-        if (bytes.byteLength !== attachment.size) throw new Refused(422, 'attachment_mismatch')
+        // As Vercel's API checks them, and says which failed: its size, and an inline type's magic bytes.
+        const mismatch = bytes.byteLength !== attachment.size ? 'size' : !headerMatches(attachment.type, bytes) ? 'media_type' : undefined
+        if (mismatch) throw new Refused(422, 'attachment_mismatch', "The uploaded bytes don't match the attachment's size, SHA-256, or media type.", mismatch)
         attachment.state = 'ready'
         return { attachment }
       }

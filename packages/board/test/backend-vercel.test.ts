@@ -1213,6 +1213,8 @@ describe('vercel()', () => {
     try {
       const log = await pong.upload({ data: new TextEncoder().encode('log'), name: 'a.log' })
       const video = new Uint8Array(ATTACHMENT_BYTES_MAX + 1).fill(7)
+      // An MP4's `ftyp` box, which Vercel's API checks a video/mp4 starts with.
+      video.set([0x66, 0x74, 0x79, 0x70], 4)
       const after = await pong.upload({ data: video, name: 'after.mp4', type: 'video/mp4' })
       expect(api.requests.filter((r) => r.endsWith('/complete'))).toHaveLength(2)
       const posted = await pong.post('dev', { text: 'before and after', attachments: [log.id, after.id] })
@@ -2721,7 +2723,7 @@ describe('vercel()', () => {
       basePath: '/api/board',
       sync: { slack: slack({ adapter: s.adapter }, channels({ C1: 'general' })) },
     })
-    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
     s.served.set('https://files.slack.test/shot.png', png)
     // The deployment's first request: nothing has registered its sync key with the API yet.
     const webhook = await pong.fetch(

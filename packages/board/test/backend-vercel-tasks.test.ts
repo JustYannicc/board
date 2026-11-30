@@ -685,7 +685,7 @@ describe("vercel()'s tasks", () => {
   it("sends a new task's files with it, as a post's go, and shows them on its root", async () => {
     const api = fakeMessageboard()
     const julian = handleOn(api)
-    const shot = await julian.upload({ data: new TextEncoder().encode('pixels'), name: 'failing.png', type: 'image/png' })
+    const shot = await julian.upload({ data: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]), name: 'failing.png', type: 'image/png' })
     const { task } = await julian.tasks.create('work', { text: 'fix the layout', attachments: [shot] })
     expect(julian.wrote()).toMatchObject({ version: 2, path: '/tasks', body: { channel: 'work', text: 'fix the layout', attachments: [shot.id] } })
     expect(task).toMatchObject({ text: 'fix the layout', attachments: [{ id: shot.id, name: 'failing.png' }], task: { state: 'ready' } })

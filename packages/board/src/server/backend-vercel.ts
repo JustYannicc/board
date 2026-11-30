@@ -2896,6 +2896,18 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
     return error
   }
 
+  /** Finishes an upload. The API says which check refused it, and bytes that aren't the type their name says are the uploader's to fix. */
+  async function completeUpload(who: Who, id: string): Promise<ApiAttachment> {
+    try {
+      return (await api<{ attachment: ApiAttachment }>(who, 'POST', await onBoard(who, `/attachments/${encodeURIComponent(id)}/complete`))).attachment
+    } catch (error) {
+      if (error instanceof HttpError && error.code === 'attachment_mismatch' && reasons.get(error) === 'media_type') {
+        throw new HttpError(422, 'attachment_type_mismatch', "the file's bytes aren't the image or video type its name says")
+      }
+      throw error
+    }
+  }
+
   /** One write to a task route, `/tasks` and `path` after it, with an operation ID of its own. */
   async function taskWrite(who: Who, path: string, body: Record<string, unknown>, about: { id?: string; signal?: AbortSignal } = {}): Promise<Made> {
     try {
@@ -3335,8 +3347,7 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
       // A presigned URL: plain fetch, so this deployment's credentials never reach the bucket.
       const put = await filesFetch(started.upload.url, { method: started.upload.method, headers: started.upload.headers, body: bytes, redirect: 'error' })
       if (!put.ok) throw new HttpError(502, 'upload_failed', `the upload to Vercel's storage answered ${put.status}`)
-      const { attachment } = await api<{ attachment: ApiAttachment }>(who, 'POST', await onBoard(who, `/attachments/${encodeURIComponent(started.attachment.id)}/complete`))
-      return { attachment: fileOf(attachment) }
+      return { attachment: fileOf(await completeUpload(who, started.attachment.id)) }
     },
     // A file bigger than a request goes straight to Vercel's storage, on the URL the API signs for its size, type, and digest.
     async uploadStart(caller, { name, type, size, sha256 }) {
@@ -3349,8 +3360,7 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
     },
     async uploadFinish(caller, { id }) {
       const who = whoOf(caller)
-      const { attachment } = await api<{ attachment: ApiAttachment }>(who, 'POST', await onBoard(who, `/attachments/${encodeURIComponent(id)}/complete`))
-      return { attachment: fileOf(attachment) }
+      return { attachment: fileOf(await completeUpload(who, id)) }
     },
     async attachment(caller, { id }, signal) {
       const who = whoOf(caller)

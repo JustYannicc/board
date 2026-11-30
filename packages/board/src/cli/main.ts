@@ -15,6 +15,7 @@ import { board as boardAt, type Board } from '../server/index.ts'
 import { isBoardName } from '../server/board.ts'
 import { apiThreadRoot, isApiMessageId } from '../server/backend-vercel.ts'
 import { normalizeEmoji } from '../contract/emoji.ts'
+import { typeOf } from '../contract/files.ts'
 import { ATTACHMENTS_PER_MESSAGE_MAX, DIRECT_UPLOAD_BYTES_MAX, MESSAGE_TEXT_MAX, type Attachment, AttachmentId } from '../contract/schemas.ts'
 import { VERSION } from '../version.ts'
 import { conformance } from '../conformance/index.ts'
@@ -640,8 +641,24 @@ async function attachments(board: ReturnType<typeof client>): Promise<Attachment
     files.push({ path, data })
   }
   const uploaded: Attachment[] = []
-  for (const { path, data } of files) uploaded.push(await board.upload({ data: new Uint8Array(data), name: basename(path) }))
+  for (const { path, data } of files) {
+    try {
+      uploaded.push(await board.upload({ data: new Uint8Array(data), name: basename(path) }))
+    } catch (error) {
+      throw error instanceof BoardError && error.code === 'attachment_type_mismatch' ? mismatched(path) : error
+    }
+  }
   return uploaded
+}
+
+/** A file a board refused because its bytes aren't the type its name says. */
+function mismatched(path: string): Failed {
+  return new Failed({
+    class: 'usage',
+    reason: 'attachment_type_mismatch',
+    message: `Can't attach ${path}. Its name says ${typeOf(basename(path))}, but its bytes aren't that type.`,
+    next: [{ instruction: 'Give it the extension of the format it holds, or save it as a real one, and attach it again' }],
+  })
 }
 
 /**
