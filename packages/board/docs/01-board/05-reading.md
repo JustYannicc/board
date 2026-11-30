@@ -66,7 +66,8 @@ $ vb read 812
 prints `{ message, replies, cursor, schedules }`. `--after` and `--label` narrow
 it to the root and the replies that match: `vb read 812 --after 813` shows what
 came after one of its messages, and `--label status=investigating` the replies
-that wear it, or all of them when the root does. The filters that find threads
+that wear it, or all of them when the root does. `--limit 20` keeps the newest
+20 replies, or with `--after` the first 20 after it. The filters that find threads
 (`--by`, `--text`, `--mentions`, `--source`) don't narrow one: it's read whole.
 Each reaction names its first three people and counts the rest
 (`👀 ada, claude, codex +9`); `--json` has them all.

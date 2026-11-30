@@ -631,6 +631,9 @@ describe('cli', () => {
     expect(await texts('--label', 'kind=last')).toEqual(['docs typo', 'note 3'])
     expect(await texts('--label', 'kind=first|last', '--after', notes[0]!)).toEqual(['docs typo', 'note 3'])
     expect(await texts('--label', 'kind=first')).toEqual(['docs typo'])
+    // --limit pages its replies: the newest, or with --after the first after it.
+    expect(await texts('--limit', '1')).toEqual(['docs typo', 'note 3'])
+    expect(await texts('--after', `#${second}`, '--limit', '2')).toEqual(['docs typo', 'note 1', 'note 2'])
     // A root's label reaches its replies.
     const byLabel = await vb(['read', first, '--label', 'state=open'])
     expect(byLabel.stdout).toContain('flaky test in ci')

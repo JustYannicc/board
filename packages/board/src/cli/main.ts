@@ -1619,12 +1619,18 @@ async function run(command: string | undefined, args: string[]): Promise<number>
       if (target && (link || isMessageRef(target))) {
         // A thread is read whole: what finds threads doesn't narrow one, and it's said before anything is read.
         const across = (['by', 'text', 'mentions', 'source', 're', 'before'] as const).find((name) => flags[name] !== undefined)
-        if (across !== undefined) throw usage(`Can't use --${across} on one thread. It's read whole: --after and --label narrow its replies.`)
+        if (across !== undefined) throw usage(`Can't use --${across} on one thread. It's read whole: --after, --limit, and --label narrow its replies.`)
+        // A link reads the thread it synced whole.
+        if (link && flags.limit !== undefined) throw usage("Can't use --limit with a link. Read the thread by its ID to page its replies.")
         // A board reads the replies after a message itself, so a long thread isn't read whole for its last few.
         const after = !link && flags.after !== undefined ? flags.after.replace(/^#/, '') : undefined
         const thread = link
           ? await board.linked(target)
-          : await board.thread(messageId(target), after !== undefined && isMessageRef(after) ? { after: messageId(after) } : {}).catch((error: unknown) => {
+          : await board.thread(messageId(target), {
+              ...(after !== undefined && isMessageRef(after) ? { after: messageId(after) } : {}),
+              // The newest replies, or with --after the first after it: the board says what a count is.
+              ...(flags.limit !== undefined ? { limit: flags.limit } : {}),
+            }).catch((error: unknown) => {
               // A message of another thread is no place in this one, which is the flag's to say.
               if (error instanceof BoardError && error.status === 400 && /isn't a message of this thread/.test(error.message))
                 throw usage(`--after ${flags.after} isn't a message of this thread. On one thread, it takes one of its messages.`)
