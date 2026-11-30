@@ -346,7 +346,7 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
    * partway missed. Under the same names, arming one again adds nothing.
    */
   async function takeOver(): Promise<void> {
-    if (deployment === null) return
+    if (deployment === null) return (options.scheduler as { inProcess?: boolean } | undefined)?.inProcess ? rearm() : undefined
     const read = await session.state(schedulesReducer, { through: 'latest' })
     let { state, index } = read
     if (state.takeover?.deployment !== deployment) {
@@ -373,6 +373,19 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
       payload: { deployment, through: index },
       id: await idempotentId('board-schedule-armed', deployment, String(index)),
     })
+  }
+
+  /**
+   * A scheduler in this process (`vb serve`'s) drops its timers on a restart: arm every
+   * pending schedule's next send again, under a name of this start's own, since a name an earlier
+   * start used may already have sent its timer's event. A send already made stays made: `due`
+   * skips a timer for a send that isn't next.
+   */
+  const started = Date.now()
+  async function rearm(): Promise<void> {
+    const { state } = await session.state(schedulesReducer)
+    for (const schedule of Object.values(state.byId))
+      if (schedule.next !== null) await arm(`restart-${started}`, schedule.id, schedule.sent, schedule.next)
   }
 
   /**
