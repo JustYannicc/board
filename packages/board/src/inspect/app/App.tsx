@@ -437,8 +437,10 @@ function ThreadPane(props: { id: string; target: Where['target']; state: State; 
           {scheduled.map((schedule) => (
             <div key={schedule.id} className="fact">
               <dt>later</dt>
-              <dd>
-                {schedule.next ? until(schedule.next, props.now) : ''} · {cadence(schedule)} · {firstLine(schedule.text)}{' '}
+              <dd className="later">
+                <span className="later-text" title={schedule.text}>
+                  {schedule.next ? until(schedule.next, props.now) : ''} · {cadence(schedule)} · {firstLine(schedule.text)}
+                </span>
                 {(schedule.by.principal === viewer.principal || viewer.may('manage', schedule.channel)) && (
                   <button className="clear" onClick={() => void board.cancelSchedule(schedule.id)}>
                     cancel

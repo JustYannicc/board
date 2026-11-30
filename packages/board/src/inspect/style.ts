@@ -602,8 +602,11 @@ button.file:hover { background: var(--shade-hover); color: var(--bright); }
 .watch-row:hover { background: var(--shade); }
 .watch-id { color: var(--bright); }
 .watch-row code { color: var(--dim); overflow-wrap: anywhere; }
-.thread-facts { flex-shrink: 0; padding: 10px 20px; border-bottom: 1px solid var(--hairline); font-size: 12px; }
+.thread-facts { flex-shrink: 0; max-height: 33vh; overflow-y: auto; padding: 10px 20px; border-bottom: 1px solid var(--hairline); font-size: 12px; }
 .thread-facts .fact { display: contents; }
+.thread-facts .later { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.thread-facts .later-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-facts .later .clear { flex-shrink: 0; }
 .copies { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .label-add.end { justify-content: flex-end; gap: 12px; }
 .suggest input:disabled { opacity: 0.4; }
