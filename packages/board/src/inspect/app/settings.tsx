@@ -1,5 +1,5 @@
 import { RefreshCw } from 'lucide-react'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { InboxEntry } from '../../api/routes.ts'
 import * as board from './board.ts'
@@ -143,10 +143,17 @@ function Sync({ state, entry }: { state: State; entry: string | null }) {
   const key = entry ?? entries[0]?.key ?? null
   const [events, setEvents] = useState<InboxEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The entry shown now: an inbox read answers only while it's still the one asked for.
+  const shownKey = useRef(key)
+  shownKey.current = key
   const load = () => {
     if (key === null) return
+    const asked = key
     setError(null)
-    board.loadInbox(key).then(setEvents, (e: Error) => setError(e.message))
+    board.loadInbox(asked).then(
+      (answer) => shownKey.current === asked && setEvents(answer),
+      (e: Error) => shownKey.current === asked && setError(e.message),
+    )
   }
   useEffect(() => {
     setEvents(null)

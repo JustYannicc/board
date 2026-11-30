@@ -106,6 +106,14 @@ export const initialState: State = {
   watchers: { is: 'unasked' },
 }
 
+/**
+ * The schedules a read answered with: only while the view still asks for the same ones (`all` or pending), so a
+ * read that answers late, after a switch, never shows its rows under the other.
+ */
+export function schedulesAnswered(state: State, all: boolean, answer: Listed<ScheduleView>): State {
+  return state.everySchedule === all ? { ...state, schedules: answer } : state
+}
+
 /** Whether a message as the board shows it already reflects a change you made. */
 export function confirms(message: MessageView, op: Op, me: string): boolean {
   switch (op.kind) {

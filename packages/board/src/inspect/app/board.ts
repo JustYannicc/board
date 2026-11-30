@@ -671,9 +671,9 @@ export async function loadSchedules(all = state.everySchedule) {
   set((s) => ({ ...s, everySchedule: all, schedules: s.schedules.is === 'here' ? s.schedules : { is: 'loading' } }))
   try {
     const schedules = await team.schedules({ all })
-    set((s) => ({ ...s, schedules: { is: 'here', items: schedules } }))
+    set((s) => store.schedulesAnswered(s, all, { is: 'here', items: schedules }))
   } catch (error) {
-    set((s) => ({ ...s, schedules: { is: 'failed', why: said(error) } }))
+    set((s) => store.schedulesAnswered(s, all, { is: 'failed', why: said(error) }))
   }
 }
 

@@ -57,6 +57,17 @@ const postedEvent = (m: MessageView): BoardEventView => ({
 
 const start: store.State = { ...store.initialState, me: { actor: ME } as store.State['me'] }
 
+describe('schedules answered late', () => {
+  it('keep the rows of the list the view asks for now: a read that answers after a switch shows nothing', () => {
+    const pending = { ...store.initialState, everySchedule: false }
+    const rows = { is: 'here' as const, items: [] }
+    expect(store.schedulesAnswered(pending, false, rows).schedules).toBe(rows)
+    // All was asked for, then the view switched back to pending before it answered.
+    expect(store.schedulesAnswered(pending, true, rows)).toBe(pending)
+    expect(store.schedulesAnswered({ ...pending, everySchedule: true }, true, rows).schedules).toBe(rows)
+  })
+})
+
 describe('the inspector store', () => {
   it('keeps the newest view of a message, whatever order views arrive in', () => {
     let state = store.merge(start, [message(1, { text: 'new', version: 10 })])
