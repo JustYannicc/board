@@ -600,7 +600,7 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
           option('lease', 'with --claim: how long to hold it'),
           option('attach'),
           option('file', 'a plan, from a JSON file (- reads stdin): an array of tasks, each { key?, text, labels?, needs?, for?, noSync?, attachments? }, all made, in as many writes as it takes. needs takes a key of the plan ("fix" or {"key": "fix"}) or a task that\'s there by its ID ("812" or {"id": "812"})'),
-          option('no-sync'),
+          option('no-sync', 'keep it on the board: sync it nowhere. With --file, each task that sets no noSync of its own'),
           option('idempotency-key', 'sending the same one again makes it once'),
         ],
         examples: [
