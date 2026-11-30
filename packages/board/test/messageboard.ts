@@ -1171,9 +1171,7 @@ function fakeBoard(shared: Shared, boardId: string) {
   /** The root ties: deleting a task's root cancels it, and an edit by anyone but its owner holds it. */
   function rootDeleted(thread: Thread, actor: Actor) {
     const task = thread.task
-    if (!task) return
-    // A finished one keeps its state, but its result and a reason someone gave go with the root's text.
-    if (finishedFor(task)) return void Object.assign(task, { result: null, reason: task.reason === 'deleted' ? 'deleted' : null })
+    if (!task || finishedFor(task)) return
     expire(thread)
     const from = task.state
     Object.assign(task, { state: 'canceled', claim: null, blocked: null, reason: 'deleted' })

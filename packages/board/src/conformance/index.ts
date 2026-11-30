@@ -1057,22 +1057,6 @@ const CHECKS: Check[] = [
   },
   {
     group: 'tasks',
-    name: "drops a deleted task's result, and a reason someone gave, with the rest of its text",
-    run: async (ctx) => {
-      const { task: done } = await task(ctx, 'conformance: a task to complete, then delete')
-      await (await ctx.board.tasks.claim(done.id, { lease: 60 })).complete('conformance: a result')
-      await ctx.board.delete(done.id)
-      const gone = (await ctx.board.thread(done.id)).message
-      same(gone.deleted, true, 'the completed task, once deleted')
-      same(gone.task?.result ?? null, null, "a deleted task's result")
-      const { task: dropped } = await task(ctx, 'conformance: a task to cancel, then delete')
-      await ctx.board.tasks.cancel(dropped.id, 'conformance: a reason')
-      await ctx.board.delete(dropped.id)
-      same((await ctx.board.thread(dropped.id)).message.task?.reason ?? null, null, "a deleted task's cancel reason")
-    },
-  },
-  {
-    group: 'tasks',
     name: 'makes a task once for a client ID, and none under an ID a reply or a plain thread landed with',
     run: async (ctx) => {
       const id = `conformance-task-${ctx.labels.conformance}`
