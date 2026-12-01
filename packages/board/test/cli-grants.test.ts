@@ -2,6 +2,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { principalsIn } from '../src/cli/grants.ts'
 import { env, url, useBoard, vb } from './cli-harness.ts'
 import { localUserToken, personToken, workflowToken } from './tokens.ts'
 
@@ -147,7 +148,8 @@ describe('cli grants', () => {
     expect(await refused('--github', 'acme/web', '--environment', 'production', '--can', 'dev/=read')).toEqual([2, 'error: --environment is for --project or --all-projects, not --github acme/web.'])
     expect(await refused('--project', 'prj_web', '--github', 'acme/web', '--claim', 'a=b', '--can', 'dev/=read')).toEqual([2, 'error: --claim is for --oidc, not --github acme/web.'])
     expect(await refused('--github', 'acme/web', '--workflow', 'a.yml', '--workflow', 'b.yml', '--can', 'ci/=post')).toEqual([2, 'error: --github acme/web takes one --workflow: name the repository again for another.'])
-    expect(await refused('--github', 'web', '--can', 'ci/=post')).toEqual([2, 'error: --github takes owner/repo, like acme/web: got web.'])
+    expect(await refused('--github', '12ab', '--can', 'ci/=post')).toEqual([2, "error: --github takes owner/repo or the repository's ID, like acme/web or 700001: got 12ab."])
+    expect(await refused('--github', 'web', '--can', 'ci/=post')).toEqual([2, "error: --github takes owner/repo or the repository's ID, like acme/web or 700001: got web."])
     expect(await refused('--user', 'u_ada')).toEqual([2, "error: A grant says what it lets them do: --can pattern=permissions, like --can 'ci/=read,post'."])
     expect(await refused('--can', 'dev/=read')).toEqual([2, 'error: A grant names whom it lets in: --user, --project, --github, --oidc, --all-users, --all-projects, or --everyone.'])
     expect(await refused('--add-user', 'u_ada', '--can', 'dev/=read')).toEqual([2, 'error: --add-user is for grants update: grants create names principals as --user.'])
@@ -318,4 +320,15 @@ describe('cli grants', () => {
     expect((await vb(['channels', 'create', 'open-plan'])).stdout).toBe('created open-plan\n')
   }, 30_000)
 
+})
+
+describe('grant principal flags', () => {
+  it("takes a repository by its ID, as one no project of the team links is named", () => {
+    const tokens = [{ name: 'github', value: '700001' }, { name: 'git-branch', value: 'main' }, { name: 'github', value: 'acme/web' }]
+    expect(principalsIn(tokens, [''])).toEqual([
+      { prefix: '', principal: { kind: 'github', repository: '700001', branch: 'main' } },
+      { prefix: '', principal: { kind: 'github', repository: 'acme/web' } },
+    ])
+    expect(principalsIn([{ name: 'remove-github', value: '700001' }], ['add-', 'remove-'])).toEqual([{ prefix: 'remove-', principal: { kind: 'github', repository: '700001' } }])
+  })
 })

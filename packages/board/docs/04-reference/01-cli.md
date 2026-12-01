@@ -595,7 +595,7 @@ A principal is a flag, and repeating flags names several:
 | --- | --- | --- |
 | `--user <email>` | a person on the team, or on a board [behind Tailscale](../03-guides/08-tailnet.md), by their login | |
 | `-p, --project <name\|id>` | a project's deployments | `-e, --environment` |
-| `--github <owner/repo>` | GitHub Actions runs in a repository | `--workflow`, `--git-branch`, `--event` |
+| `--github <owner/repo\|id>` | GitHub Actions runs in a repository, by its ID where no project of the team links it | `--workflow`, `--git-branch`, `--event` |
 | `--oidc <issuer>` | an issuer's tokens | `--claim name=value`, `sub` always |
 | `--app <slug\|id>` | an app installed on the team | |
 | `--all-users` | every person on the team | |

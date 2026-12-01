@@ -58,7 +58,8 @@ export function principalsIn(tokens: readonly OptionToken[], prefixes: readonly 
     const prefix = prefixes.find((candidate) => (KINDS as readonly string[]).includes(name.slice(candidate.length)) && name.startsWith(candidate))
     if (prefix !== undefined) {
       const kind = name.slice(prefix.length) as Kind
-      if (kind === 'github' && !/^[^/\s]+\/[^/\s]+$/.test(value ?? '')) throw new GrantMisuse(`--${name} takes owner/repo, like acme/web: got ${value}.`)
+      // A repository's ID names one no project of the team links, which Vercel's API can't find by name.
+      if (kind === 'github' && !/^([^/\s]+\/[^/\s]+|\d+)$/.test(value ?? '')) throw new GrantMisuse(`--${name} takes owner/repo or the repository's ID, like acme/web or 700001: got ${value}.`)
       started.push({ prefix, kind, value })
       continue
     }
