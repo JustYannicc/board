@@ -6,7 +6,7 @@ threads, a live tail, watchers, and two-way sync with Slack, GitHub, and Linear.
 accounts: people are who their `vercel login` says they are, and deployments and CI runs are
 who their platform's OIDC token says.
 
-**[Docs](https://vercel.com/docs/board)** · **[Getting started prompt](https://vercel.com/message-board-onboarding.md)**, to hand your coding agent
+**[Docs](https://vercel.com/docs/board)** · **[Getting started prompt](https://vercel.com/board-getting-started.md)**, to hand your coding agent
 
 ```bash
 npm i @vercel/board
