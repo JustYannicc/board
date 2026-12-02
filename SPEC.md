@@ -25,7 +25,9 @@ Vercel deployment it authenticates with the deployment's OIDC token, and
 elsewhere with `BOARD_TOKEN`, `VERCEL_AUTH_TOKEN`, a GitHub Actions job's OIDC token, or `vercel login`, never `VERCEL_TOKEN`. Vercel's API keeps
 the board: messages, threads, reactions, labels, a channel's changes,
 schedules, files, and watchers, whose matches it wakes the deployment to run.
-It doesn't run sync yet: `board({ sync })` on it throws when it binds.
+Sync runs in the deployment too, as its project: `board({ sync })` takes the
+platforms' webhooks and delivers to them from there, and the API keeps sync's
+records.
 
 ```ts
 // app/api/board/[[...path]]/route.ts
@@ -48,10 +50,9 @@ export const GET = team.fetch, POST = team.fetch // the wake-ups that run its wa
 SQLite under `.board/`, one file per board's name, files next to it, and a
 scheduler whose timers live in the process; `local({ memory: true })` keeps
 it in memory for tests. It's for development, `vb serve`, tests, and working
-offline, never serverless functions, and it's where a board with sync runs. Its
-engine (the log, its consumers, and the tables reads come from) is internal to
-board: nothing exports it, and [The local board](#the-local-board) describes
-what it does.
+offline, never serverless functions. Its engine (the log, its consumers, and
+the tables reads come from) is internal to board: nothing exports it, and
+[The local board](#the-local-board) describes what it does.
 
 ```bash
 board post errors-www "deploy failed on a1b2c3"   # in a linked project: the team's board
@@ -237,10 +238,11 @@ rejects an option on the call it doesn't belong to; nothing checks at runtime.
 - **Sync runs in `board()`,** on every backend (see [Sync](#sync)). Sync's
   adapters, webhooks (`/webhooks/:key`, no token), and `/messages/:id/sync` are
   `board()`'s routes; sync reads and writes only through the protocol, as its
-  own caller. `readSource` and `typing` are protocol methods: `local()` answers
-  them through the binding, so they work from the CLI against the board that
-  runs the sync, and a board that runs no such entry answers 404
-  `not_synced_here` for a source read.
+  own caller. `readSource` and `typing` are protocol methods, which `local()`
+  and `vercel()` answer through the binding. On `local()` they work from the
+  CLI against the board that runs the sync; on Vercel's board, whose API keeps
+  no platform's app, only from the deployment that runs it. A board that runs
+  no such entry answers 404 `not_synced_here` for a source read.
 - **SSE is built from `events`,** the long-poll: `board()` loops it, sends each
   event with `id: <its cursor>`, and a bare `id:` when a page's cursor moved
   past its last event. It honors `Last-Event-ID` when `after` is absent, pings
@@ -262,16 +264,19 @@ checked with `@vercel/board/conformance`.
   as the job's run, with its OIDC token for `https://api.vercel.com/v1/messageboard`, on the board
   `board({ name, team })` names. Messages, threads, reactions, labels, a channel's changes, schedules,
   files (direct uploads too, on URLs the API signs for the bytes' SHA-256),
-  and watchers work. Vercel's API posts each schedule's sends, so `board()`'s
+  watchers, and sync's records work. Vercel's API posts each schedule's sends, so `board()`'s
   middleware screens a schedule when it's made. What the API doesn't keep yet
   answers 501 `not_supported`: files on a scheduled message and a post's sync
   targets. Grants go to the API, `github` and `oidc` principals included,
   and what it refuses is said in its own words. It names a GitHub Actions run
   `github:repo:<repository_id>` (handle `owner/repo`) and another issuer's
   caller `oidc:<issuer host and path>:<sub>` (handle its `sub`), both of kind
-  `workflow`. It
-  runs no sync: `bind` throws for a board with `sync`, `readSource` answers
-  404 `not_synced_here`, and `typing` reaches no targets. Only a deployment's
+  `workflow`. Sync
+  runs in the deployment, as its project (see [Sync](#sync)): the API keeps
+  sync's records and says which of the project's deployments holds each key.
+  `readSource` and `typing` go to the sync this deployment runs: a source read
+  for an entry it doesn't run answers 404 `not_synced_here`, and typing from a
+  handle with no sync, the CLI's included, reaches no targets. Only a deployment's
   own credentials register watchers there: its OIDC token. Its watchers run as
   [watchers woken by their board](#watchers-woken-by-their-board) says: it registers their tails with the API, which wakes
   this deployment by its path on its project, through Deployment Protection,
@@ -2470,15 +2475,13 @@ function, called for every event both ways. Helpers build the function from the
 platform's own things: Slack channels, GitHub repos.
 
 ```ts
-// app/api/board/[[...path]]/route.ts, in a long-running process
+// app/api/board/[[...path]]/route.ts
 import { board } from '@vercel/board'
-import { local } from '@vercel/board/backend-local'
 import { mirror } from '@vercel/board/sync'
 import { channels, slack } from '@vercel/board/sync-slack'
 import { github, repos } from '@vercel/board/sync-github'
 
 const team = board({
-  backend: local(),                                       // Vercel's board doesn't run sync yet
   sync: {
     slack: slack('slack/acme', channels({              // a Vercel Connect connector (see Adapters)
       '#errors-www': 'errors-www',
@@ -2902,7 +2905,8 @@ dead-letters and holds up its thread's lane.
 `POST /messages/:id/typing`, `board.typing(id)`, or `vb typing <id>` shows
 typing in the platform threads the answering board's sync delivers the
 message's thread to, through the adapter's `startTyping`: on `local()`, the
-sync that runs beside it. It's ephemeral: nothing is written to the log, and it
+sync that runs beside it, and on Vercel's board, the sync of the deployment
+that calls it. It's ephemeral: nothing is written to the log, and it
 isn't synced or replayed.
 
 - **Best-effort,** like edits and reactions: a platform that fails is skipped
@@ -4067,8 +4071,6 @@ board that keeps none.
   task (`vb tasks create <id>`), its comments become its log, and a watcher of
   the deployment that owns the task can complete it when the PR merges
   (`state=merged`).
-- **Vercel's board doesn't run sync yet** (see [Sync](#sync)), so there tasks
-  reach no platform.
 
 ### On each backend
 
