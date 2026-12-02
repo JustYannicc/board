@@ -828,21 +828,24 @@ describe('vercel()', () => {
     expect(api.requests).toEqual([`GET /boards/General/threads/${root.thread}/messages`])
   })
 
-  it("says so when the API answers a thread's messages without their channel, and reads nothing in its place", async () => {
-    const api = fakeMessageboard({ inlineActors: true })
+  it("says so when the API answers a thread's messages without what the read asked with them, and reads nothing in its place", async () => {
+    const api = fakeMessageboard({ inlineActors: true, threadRanges: true })
     const root = await handleOn(api).post('dev', { text: 'deploy failed' })
     const fetching = as(api, 'user:u_jb')
-    // An API that takes `include=channel` on a thread's messages and answers no channel.
+    // An API that takes `include` on a thread's messages and answers neither their channel nor the thread.
     const without = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const response = await fetching(input, init)
       if (!/\/threads\/[^/]+\/messages$/.test(new URL(String(input instanceof Request ? input.url : input)).pathname)) return response
-      const { channel: _channel, ...answer } = (await response.json()) as Record<string, unknown>
+      const { channel: _channel, thread: _thread, ...answer } = (await response.json()) as Record<string, unknown>
       return Response.json(answer, { status: response.status })
     }) as typeof fetch
     const team = board({ backend: vercel({ team: 'team_test', api: API, fetch: without, files: api.files }) })
-    api.requests.length = 0
-    await expect(team.thread(root.id)).rejects.toMatchObject({ status: 502, code: 'remote_error' })
-    expect(api.requests).toEqual([`GET /boards/General/threads/${root.thread}/messages`])
+    // Whole, the channel is missed. In a range, the thread, which says its first message.
+    for (const range of [{}, { limit: 1 }]) {
+      api.requests.length = 0
+      await expect(team.thread(root.id, range), JSON.stringify(range)).rejects.toMatchObject({ status: 502, code: 'remote_error' })
+      expect(api.requests).toEqual([`GET /boards/General/threads/${root.thread}/messages`])
+    }
   })
 
   it("lists a busy channel's threads from the API's thread list, reading only the roots and latest replies it shows", async () => {

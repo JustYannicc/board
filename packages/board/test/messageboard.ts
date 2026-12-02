@@ -645,15 +645,16 @@ function fakeBoard(shared: Shared, boardId: string) {
     if (!channel || !mayRead(actor, channel.id)) throw new Refused(404, 'channel_not_found')
     return channel
   }
-  /**
-   * `include=channel` on a message, a thread, or a thread's messages: its channel with it, on an API that takes the
-   * parameter, to a caller who may read it. `always`: on a route that takes it whichever API this is.
-   */
-  const withChannel = (url: URL, actor: Actor, channelId: string, always = false) => {
+  /** `include=channel` on a message or a thread: its channel with it, on an API that takes the parameter, to a caller who may read it. */
+  const withChannel = (url: URL, actor: Actor, channelId: string) => {
     const include = url.searchParams.get('include')
     if (include === null) return {}
-    if (!always && !shared.channelNames) throw new Refused(400, 'invalid_request', 'Invalid request: should NOT have additional property `include`.')
+    if (!shared.channelNames) throw new Refused(400, 'invalid_request', 'Invalid request: should NOT have additional property `include`.')
     if (include !== 'channel') throw new Refused(400, 'invalid_request')
+    return channelShown(actor, channelId)
+  }
+  /** A channel as an answer includes it, to a caller who may read it. */
+  const channelShown = (actor: Actor, channelId: string) => {
     if (!mayRead(actor, channelId)) throw new Refused(404, 'channel_not_found')
     return { channel: channelAt(channelId) }
   }
@@ -2372,8 +2373,18 @@ function fakeBoard(shared: Shared, boardId: string) {
         const listed = thread.messages.filter((m) => m.sequence > after)
         if (url.searchParams.get('order') === 'desc') listed.reverse()
         const { items, cursor } = page(listed, url.searchParams.get('cursor'), size)
-        // Every page answers the thread's channel with `include=channel`, whichever API this is: Vercel's takes it here, and board's client asks every read of a thread for it.
-        return { messages: items.map(show), cursor, ...withChannel(url, actor, thread.channelId, true) }
+        // `include` repeats here, whichever API this is: Vercel's takes both, and board's client asks every read of a thread for its channel, and a range for the thread.
+        const include = url.searchParams.getAll('include')
+        if (new Set(include).size !== include.length || include.some((one) => one !== 'channel' && one !== 'thread')) throw new Refused(400, 'invalid_request', '`include` is `channel`, `thread`, or each once.')
+        const [first] = thread.messages
+        return {
+          messages: items.map(show),
+          cursor,
+          // The thread's channel, on every page.
+          ...(include.includes('channel') ? channelShown(actor, thread.channelId) : {}),
+          // The thread, with its first message: a task's thread with no message yet answers none.
+          ...(include.includes('thread') && first ? { thread: { ...showThread(thread), rootMessage: show(first) } } : {}),
+        }
       }
       // A reply answers its thread's channel with `include=channel`, as a read of a message does, to a caller who reads it and has more than IDs back.
       const include = url.searchParams.get('include')

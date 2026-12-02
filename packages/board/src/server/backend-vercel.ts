@@ -1264,8 +1264,8 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
   /** A message's labels: a deleted message keeps none, though the API still holds them. */
   const labelsOf = (message: ApiMessage): Labels => (message.deletedAt === undefined ? { ...message.labels } : {})
 
-  /** A page of a thread's messages, with its channel when the read asks for it. */
-  type ThreadPage = { messages: ApiMessage[]; cursor: string | null; channel?: ApiChannel }
+  /** A page of a thread's messages, with its channel and the thread itself when the read asks for them. */
+  type ThreadPage = { messages: ApiMessage[]; cursor: string | null; channel?: ApiChannel; thread?: ApiThread }
   /** What a read of a thread found: its messages, its channel when the read asked for it, and `end`, its last message's sequence, 0 for a thread with none. */
   type ThreadRead = { messages: ApiMessage[]; channel: ApiChannel | undefined; end: number }
   /**
@@ -1292,11 +1292,11 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
   let threadRanges = true
   /**
    * A thread's root, and its replies in a range: after the message at `after`, the first `limit` of them, or with no
-   * `after`, the newest. The API reads the range itself, a page of 100 at most, and the root apart when the range
-   * leaves it out; one from before ranges answers 400 for the parameter, and the whole thread is read and cut here.
-   * With `include`, the thread's channel too, from the first page it reads. `end` is the last message it read
-   * when the root is among them, and otherwise what the root's own read says: it answers its thread, which counts
-   * its messages.
+   * `after`, the newest. The API reads the range itself, a page of 100 at most, and answers the thread with its
+   * first page (`include=thread`): its first message, which a range may leave out, and how many messages it has,
+   * which is where it ends. So a range costs no request for the root. With `include`, the thread's channel too,
+   * from the same page. The API takes `include=thread` here or the read fails: nothing is read in its place. One
+   * from before ranges answers 400 for their parameters, and the whole thread is read and cut here.
    */
   async function threadRange(who: Who, threadId: string, range: { after?: number; limit?: number }, signal?: AbortSignal, include?: 'channel'): Promise<ThreadRead> {
     const cut = ({ messages: [root, ...replies], channel, end }: ThreadRead): ThreadRead => {
@@ -1305,33 +1305,37 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
     }
     if (!threadRanges) return cut(await threadMessages(who, threadId, signal, include))
     const path = await onBoard(who, `/threads/${encodeURIComponent(threadId)}/messages`)
-    // One more than asked for when it reads the newest: the root is among them when the thread is that short.
-    const wanted = range.limit === undefined ? Infinity : range.after === undefined ? range.limit + 1 : range.limit
+    const wanted = range.limit ?? Infinity
     const order = range.after === undefined ? { order: 'desc' } : { after: String(range.after) }
-    const read: ApiMessage[] = []
+    const replies: ApiMessage[] = []
+    let answered = 0
     let channel: ApiChannel | undefined
+    let thread: ApiThread | undefined
     try {
       let cursor: string | undefined
       do {
-        const page = await reading<ThreadPage>(who, path, { query: { ...order, limit: String(Math.min(PAGE_MAX, wanted - read.length)), cursor, include: channel ? undefined : include }, ...(signal ? { signal } : {}) })
-        read.push(...page.messages)
+        // The first page says the thread and its channel: the rest aren't asked.
+        const first = cursor === undefined
+        const page = await reading<ThreadPage>(who, path, { query: { ...order, limit: String(Math.min(PAGE_MAX, wanted - replies.length)), cursor, include: first ? ['thread', ...(include ? [include] : [])] : undefined }, ...(signal ? { signal } : {}) })
+        answered += page.messages.length
+        // The root is the thread's to say, wherever the range reaches.
+        replies.push(...page.messages.filter((message) => message.sequence > 1))
         if (page.channel) learn(who, (channel = page.channel))
+        if (first) thread = page.thread
         cursor = page.cursor ?? undefined
-      } while (cursor && read.length < wanted)
+      } while (cursor && replies.length < wanted)
     } catch (error) {
       if (!['after', 'limit', 'order'].some((name) => unknownParameter(error, name))) throw error
       threadRanges = false
       return cut(await threadMessages(who, threadId, signal, include))
     }
-    const replies = read.filter((message) => message.sequence > 1).sort((a, b) => a.sequence - b.sequence)
-    const among = read.find((message) => message.sequence === 1)
-    const apart = among ? null : await messageById(who, idAt(threadId, 1), signal)
-    return {
-      messages: [among ?? apart!.message, ...(range.limit === undefined ? replies : range.after === undefined ? replies.slice(-range.limit) : replies.slice(0, range.limit))],
-      channel,
-      // With the root among them, the thread is read to its end.
-      end: apart ? apart.thread.messageCount : (replies.at(-1)?.sequence ?? 1),
+    if (!thread?.rootMessage) {
+      // A task's thread with no message yet answers no messages, and no thread.
+      if (answered > 0) throw new HttpError(502, 'remote_error', "Vercel's API answered a range of a thread's messages without the thread and its first message")
+      return { messages: [], channel, end: 0 }
     }
+    replies.sort((a, b) => a.sequence - b.sequence)
+    return { messages: [thread.rootMessage, ...(range.limit === undefined ? replies : range.after === undefined ? replies.slice(-range.limit) : replies.slice(0, range.limit))], channel, end: thread.messageCount }
   }
 
   /** Who reacted with each emoji. The API counts them on the message and lists them apart. */
@@ -1467,7 +1471,7 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
    * channel, wait for the first of them to learn which API this is. A long-poll holds nobody: it may take its
    * whole wait to answer.
    */
-  async function reading<T extends Named>(who: Who, path: string, init: { query?: Record<string, string | undefined>; signal?: AbortSignal } = {}): Promise<T> {
+  async function reading<T extends Named>(who: Who, path: string, init: { query?: Record<string, string | readonly string[] | undefined>; signal?: AbortSignal } = {}): Promise<T> {
     if (!namesById) return api<T>(who, 'GET', path, init)
     while (actorsWithReads === undefined && askingActors) await stoppable(askingActors, init.signal)
     if (actorsWithReads === false) return api<T>(who, 'GET', path, init)
