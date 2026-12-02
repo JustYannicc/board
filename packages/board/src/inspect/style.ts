@@ -113,7 +113,7 @@ a:focus-visible, button:focus-visible, [role='separator']:focus-visible { outlin
 .sidebar .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .whoami-wrap { padding-top: 2px; }
 .whoami { width: 100%; display: flex; align-items: center; gap: 6px; padding: 6px 8px; color: var(--muted); font-size: 11px; text-align: left; }
-.whoami:hover, .whoami[data-popup-open] { background: var(--shade); color: var(--bright); }
+.whoami:hover, .whoami[data-open] { background: var(--shade); color: var(--bright); }
 .whoami .as { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .whoami.naming { flex-direction: column; align-items: stretch; }
 .whoami.naming .send { align-self: flex-end; }
@@ -329,13 +329,14 @@ button.file:hover { background: var(--shade-hover); color: var(--bright); }
   color: var(--muted);
   font-size: 13px;
 }
-.tool:hover, .tool[data-popup-open] { background: var(--shade); color: var(--bright); }
+.tool:hover, .tool[data-open] { background: var(--shade); color: var(--bright); }
 .tool.on { color: var(--accent); }
 .tool .count, .tool .tool-label { font-size: 11px; }
 
 /* --- menus and popovers: square, a dim edge, an offset dot shadow --- */
-.positioner { z-index: 50; outline: none; }
-.frame { position: relative; isolation: isolate; }
+/* The popup itself is the frame: the box is inside it, the dots behind it, and nothing of its own shows,
+   not even the browser's border, padding, and background for a [popover]. */
+.popup { isolation: isolate; overflow: visible; outline: none; border: 0; padding: 0; background: none; color: inherit; }
 .dots {
   position: absolute;
   left: 6px;
@@ -451,7 +452,7 @@ button.file:hover { background: var(--shade-hover); color: var(--bright); }
 .acts { display: flex; flex-wrap: wrap; gap: 4px; }
 .acts .act[aria-haspopup] { padding: 0 7px; }
 .act { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; background: var(--shade); color: var(--dim); font-size: 12px; white-space: nowrap; }
-.act:hover, .act[data-popup-open] { background: var(--shade-hover); color: var(--bright); }
+.act:hover, .act[data-open] { background: var(--shade-hover); color: var(--bright); }
 .act.primary, .act.primary:hover { background: var(--accent); color: var(--label); }
 .act.danger { color: var(--red); }
 /* A row's own control: there when you're on the row, and it says what it is only when you reach for it. */

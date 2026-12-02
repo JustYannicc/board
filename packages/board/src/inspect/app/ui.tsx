@@ -1,55 +1,44 @@
-import { Autocomplete } from '@base-ui/react/autocomplete'
-import { ContextMenu } from '@base-ui/react/context-menu'
-import { Menu as BaseMenu } from '@base-ui/react/menu'
-import { Popover } from '@base-ui/react/popover'
+import { Autocomplete, AutocompleteContent, AutocompleteEmpty, AutocompleteInput, AutocompleteItem, AutocompleteList } from '@ui-sdk/react/autocomplete'
+import { MenuContent, MenuContextTrigger, MenuItem as MenuItemPart, Menu as MenuRoot, MenuSeparator as MenuSeparatorPart, MenuTrigger } from '@ui-sdk/react/menu'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { X } from 'lucide-react'
 import { useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { displayEmoji } from '../../contract/emoji.ts'
 import type { Listed } from './store.ts'
 import { EMOJI_TABLE } from '../../contract/emoji-table.ts'
 
-// Base UI primitives, dressed like Just Chat: square, one hairline, and an
-// offset dot shadow instead of a blur.
+// ui-sdk's popups, dressed like Just Chat: square, one hairline, and an
+// offset dot shadow instead of a blur. A popup's content is its frame: the
+// box you see, with the dots behind it.
 
-function Frame({ children }: { children: ReactNode }) {
-  return (
-    <div className="frame">
-      {children}
-      <i className="dots" aria-hidden />
-    </div>
-  )
-}
+const dots = <i className="dots" aria-hidden />
+
+const FOCUSABLE = 'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
 
 export function Menu(props: { trigger: ReactNode; title: string; className?: string; onOpenChange?: (open: boolean) => void; children: ReactNode }) {
   return (
-    <BaseMenu.Root {...(props.onOpenChange ? { onOpenChange: props.onOpenChange } : {})}>
-      <BaseMenu.Trigger className={props.className ?? 'tool'} aria-label={props.title} title={props.title}>
+    <MenuRoot {...(props.onOpenChange ? { onOpenChange: props.onOpenChange } : {})}>
+      <MenuTrigger className={props.className ?? 'tool'} aria-label={props.title} title={props.title}>
         {props.trigger}
-      </BaseMenu.Trigger>
-      <BaseMenu.Portal>
-        <BaseMenu.Positioner className="positioner" align="end" sideOffset={4}>
-          <Frame>
-            <BaseMenu.Popup className="menu">{props.children}</BaseMenu.Popup>
-          </Frame>
-        </BaseMenu.Positioner>
-      </BaseMenu.Portal>
-    </BaseMenu.Root>
+      </MenuTrigger>
+      <MenuContent className="popup" align="end" sideOffset={4}>
+        <div className="menu">{props.children}</div>
+        {dots}
+      </MenuContent>
+    </MenuRoot>
   )
 }
 
 /** Right-click anywhere in `children` but on text (which keeps the browser's menu) opens `menu`. */
 export function ContextMenuArea(props: { menu: ReactNode; onOpenChange?: (open: boolean) => void; children: ReactElement }) {
   return (
-    <ContextMenu.Root {...(props.onOpenChange ? { onOpenChange: props.onOpenChange } : {})}>
-      <ContextMenu.Trigger render={props.children} />
-      <ContextMenu.Portal>
-        <ContextMenu.Positioner className="positioner">
-          <Frame>
-            <ContextMenu.Popup className="menu">{props.menu}</ContextMenu.Popup>
-          </Frame>
-        </ContextMenu.Positioner>
-      </ContextMenu.Portal>
-    </ContextMenu.Root>
+    <MenuRoot {...(props.onOpenChange ? { onOpenChange: props.onOpenChange } : {})}>
+      <MenuContextTrigger render={props.children} />
+      <MenuContent className="popup">
+        <div className="menu">{props.menu}</div>
+        {dots}
+      </MenuContent>
+    </MenuRoot>
   )
 }
 
@@ -86,24 +75,28 @@ export const nativeMenu = {
 /** Keeps the browser's menu everywhere in something you type in. */
 export const fieldMenu = { onContextMenuCapture: (event: React.MouseEvent) => event.stopPropagation() }
 
+/**
+ * `onSelect` runs for a click, Enter, and Space alike. Its result is dropped: a promise there would
+ * hold the menu open until it settled, and these close as soon as they're chosen.
+ */
 export function MenuItem(props: { onClick: () => void; danger?: boolean; hint?: string; children: ReactNode }) {
   return (
-    <BaseMenu.Item className={`item${props.danger ? ' danger' : ''}`} onClick={props.onClick}>
+    <MenuItemPart className={`item${props.danger ? ' danger' : ''}`} onSelect={() => void props.onClick()}>
       <span className="grow">{props.children}</span>
       {props.hint && <span className="hint">{props.hint}</span>}
-    </BaseMenu.Item>
+    </MenuItemPart>
   )
 }
 
-export const MenuSeparator = () => <BaseMenu.Separator className="separator" />
+export const MenuSeparator = () => <MenuSeparatorPart className="separator" />
 
 export function MenuEmojiRow({ emojis, onPick }: { emojis: string[]; onPick: (name: string) => void }) {
   return (
     <div className="emoji-row">
       {emojis.map((name) => (
-        <BaseMenu.Item key={name} className="item emoji" title={`:${name}:`} onClick={() => onPick(name)}>
+        <MenuItemPart key={name} className="item emoji" title={`:${name}:`} onSelect={() => void onPick(name)}>
           {displayEmoji(name)}
-        </BaseMenu.Item>
+        </MenuItemPart>
       ))}
     </div>
   )
@@ -119,32 +112,29 @@ export function EmojiPicker(props: { trigger: ReactNode; onPick: (name: string) 
     props.onOpenChange?.(next)
   }
   return (
-    <Popover.Root open={open} onOpenChange={change}>
-      <Popover.Trigger className="tool" aria-label="add a reaction" title="add a reaction">
+    <Popover open={open} onOpenChange={change}>
+      <PopoverTrigger className="tool" aria-label="add a reaction" title="add a reaction">
         {props.trigger}
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Positioner className="positioner" align="end" sideOffset={4}>
-          <Frame>
-            <Popover.Popup className="menu emoji-grid">
-              {ALL_EMOJI.map((name) => (
-                <button
-                  key={name}
-                  className="emoji"
-                  title={`:${name}:`}
-                  onClick={() => {
-                    props.onPick(name)
-                    change(false)
-                  }}
-                >
-                  {displayEmoji(name)}
-                </button>
-              ))}
-            </Popover.Popup>
-          </Frame>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+      </PopoverTrigger>
+      <PopoverContent className="popup" align="end" sideOffset={4}>
+        <div className="menu emoji-grid">
+          {ALL_EMOJI.map((name) => (
+            <button
+              key={name}
+              className="emoji"
+              title={`:${name}:`}
+              onClick={() => {
+                props.onPick(name)
+                change(false)
+              }}
+            >
+              {displayEmoji(name)}
+            </button>
+          ))}
+        </div>
+        {dots}
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -160,40 +150,44 @@ export function Suggest(props: {
   className?: string
   autoFocus?: boolean
 }) {
+  const onEnter = props.onEnter
+  // Suggestions open on a press or as you type, not on focus: a field that focuses itself as its
+  // panel opens leaves the panel's Escape to the panel.
+  const [open, setOpen] = useState(false)
   return (
-    <Autocomplete.Root items={props.items} value={props.value} onValueChange={props.onChange} openOnInputClick autoHighlight={false}>
+    <Autocomplete
+      value={props.value}
+      onValueChange={props.onChange}
+      open={open}
+      onOpenChange={setOpen}
+      // Enter with nothing highlighted takes what you typed, and only that: the form around it doesn't submit too.
+      {...(onEnter
+        ? {
+            onSubmit: (_: string, details: { event?: Event }) => {
+              details.event?.preventDefault()
+              onEnter()
+            },
+          }
+        : {})}
+    >
       <label className={`suggest ${props.className ?? ''}`}>
         {props.prefix && <span className="prefix">{props.prefix}</span>}
-        <Autocomplete.Input
-          placeholder={props.placeholder}
-          autoFocus={props.autoFocus}
-          spellCheck={false}
-          onKeyDown={(event) => {
-            // Enter with nothing highlighted takes what you typed.
-            if (event.key === 'Enter' && !event.currentTarget.getAttribute('aria-activedescendant') && props.onEnter) {
-              event.preventDefault()
-              props.onEnter()
-            }
-          }}
-        />
+        <AutocompleteInput placeholder={props.placeholder} autoFocus={props.autoFocus} spellCheck={false} onPointerDown={() => setOpen(true)} />
       </label>
-      <Autocomplete.Portal>
-        <Autocomplete.Positioner className="positioner" align="start" sideOffset={4}>
-          <Frame>
-            <Autocomplete.Popup className="menu list">
-              <Autocomplete.Empty className="empty-item">nothing yet: type a new one</Autocomplete.Empty>
-              <Autocomplete.List>
-                {(item: string) => (
-                  <Autocomplete.Item key={item} value={item} className="item">
-                    {props.label ? props.label(item) : item}
-                  </Autocomplete.Item>
-                )}
-              </Autocomplete.List>
-            </Autocomplete.Popup>
-          </Frame>
-        </Autocomplete.Positioner>
-      </Autocomplete.Portal>
-    </Autocomplete.Root>
+      <AutocompleteContent className="popup" align="start" sideOffset={4}>
+        <div className="menu list">
+          <AutocompleteEmpty className="empty-item">nothing yet: type a new one</AutocompleteEmpty>
+          <AutocompleteList>
+            {props.items.map((item) => (
+              <AutocompleteItem key={item} value={item} label={item} className="item">
+                {props.label ? props.label(item) : item}
+              </AutocompleteItem>
+            ))}
+          </AutocompleteList>
+        </div>
+        {dots}
+      </AutocompleteContent>
+    </Autocomplete>
   )
 }
 
@@ -273,24 +267,35 @@ export function Panel(props: {
   anchor?: React.RefObject<Element | null>
   children: ReactNode
 }) {
+  const content = useRef<HTMLDivElement>(null)
+  // A field that focuses itself (`autoFocus`) keeps it; otherwise the first thing that takes focus gets it.
+  const initialFocus = () => {
+    const inside = content.current?.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null
+    return inside ?? content.current?.querySelector<HTMLElement>(FOCUSABLE)
+  }
   return (
-    <Popover.Root open={props.open} onOpenChange={props.onOpenChange}>
+    <Popover open={props.open} onOpenChange={props.onOpenChange}>
       {props.trigger && (
-        <Popover.Trigger className={props.triggerClass ?? 'tool'} aria-label={props.triggerTitle ?? props.title} title={props.triggerTitle ?? props.title}>
+        <PopoverTrigger className={props.triggerClass ?? 'tool'} aria-label={props.triggerTitle ?? props.title} title={props.triggerTitle ?? props.title}>
           {props.trigger}
-        </Popover.Trigger>
+        </PopoverTrigger>
       )}
-      <Popover.Portal>
-        <Popover.Positioner className="positioner" align={props.align ?? 'end'} sideOffset={6} {...(props.anchor ? { anchor: props.anchor } : {})}>
-          <Frame>
-            <Popover.Popup className="menu popover">
-              <Popover.Title className="popover-title">{props.title}</Popover.Title>
-              {props.children}
-            </Popover.Popup>
-          </Frame>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+      {/* The anchor is read as the popover opens: by then its owner has rendered it. */}
+      <PopoverContent
+        ref={content}
+        className="popup"
+        align={props.align ?? 'end'}
+        sideOffset={6}
+        initialFocus={initialFocus}
+        {...(props.anchor ? { anchor: props.anchor.current } : {})}
+      >
+        <div className="menu popover">
+          <PopoverTitle className="popover-title">{props.title}</PopoverTitle>
+          {props.children}
+        </div>
+        {dots}
+      </PopoverContent>
+    </Popover>
   )
 }
 

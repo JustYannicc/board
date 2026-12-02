@@ -217,10 +217,12 @@ GitHub.
   included), which the standalone CLI reads where board is installed. Only it
   has `inspect`, so no UI ships in a CLI that bundles board's (`vercel board`).
   `pnpm test` builds first; running from source finds it in `dist`.
-- **It's Just Chat's UI, ported.** Base UI (`@base-ui/react`) for menus,
-  context menus, popovers, and autocompletes; lucide icons; plain CSS in
-  `style.ts` with Just Chat's tokens. Right-clicking text keeps the browser's
-  menu (`nativeMenu`); the row's space opens ours.
+- **It's Just Chat's UI, ported.** ui-sdk (`@ui-sdk/react`, pinned while it's
+  a beta) for menus, context menus, popovers, and autocompletes; lucide icons;
+  plain CSS in `style.ts` with Just Chat's tokens. Its popups render in place,
+  in the top layer: a popup's content is its frame (`.popup`), with the box and
+  the dots inside. Right-clicking text keeps the browser's menu (`nativeMenu`);
+  the row's space opens ours.
 - **Just Chat's invariants hold:** the default cursor everywhere but text
   (buttons and sidebar links included), no smooth scrolling, hairlines only
   under headers, the thread pane's open state in the URL, typing anywhere
