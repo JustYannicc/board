@@ -16,21 +16,7 @@ import { boardPolicy, canHeader, PROTOCOL_ROUTES, withoutToken, type SandboxInpu
  * `board()`'s options: where the board lives, who may use it and what its writes go through, and
  * what runs here. The backend keeps or reaches the log; the policy is the board's.
  */
-export type BoardOptions = PolicyOptions & (BackendOptions | DefaultOptions) & {
-  /**
-   * Which of the team's boards this is, by its name: `security` is the team's board named
-   * security. Without one, the team's default board. A name is 1 to 64 characters with no `/`, and
-   * matches whatever its case. The backend reads it when board() binds it: `vercel()` finds that
-   * board, a board on `http()` is the one at its URL, whatever its name.
-   */
-  name?: string
-  /**
-   * With `name`: whether to make that board when the team has none by that name, whoever calls (a
-   * deployment, or a person: `next dev` with a login, a script). It does by default; `ensure: false`
-   * only finds one, and a name the team has none for fails with 404 `no_board`. `vb` passes false
-   * unless `--ensure` is given, so a typo at a terminal makes no board.
-   */
-  ensure?: boolean
+export type BoardOptions = PolicyOptions & (BackendOptions | DefaultOptions) & (ByName | ById) & {
   /**
    * Whose board this is: another team's, by its ID (`team_…`) or its slug, with `name` or without
    * it for that team's default board. Without one, the team the environment finds: in Node, the
@@ -108,6 +94,38 @@ export type AsOptions = {
   can?: Can | string
 }
 
+/** A team's board by its name, or its default board. */
+type ByName = {
+  /**
+   * Which of the team's boards this is, by its name: `security` is the team's board named
+   * security. Without one, the team's default board. A name is 1 to 64 characters with no `/`, and
+   * matches whatever its case. The backend reads it when board() binds it: `vercel()` finds that
+   * board, a board on `http()` is the one at its URL, whatever its name.
+   */
+  name?: string
+  /**
+   * With `name`: whether to make that board when the team has none by that name, whoever calls (a
+   * deployment, or a person: `next dev` with a login, a script). It does by default; `ensure: false`
+   * only finds one, and a name the team has none for fails with 404 `no_board`. `vb` passes false
+   * unless `--ensure` is given, so a typo at a terminal makes no board.
+   */
+  ensure?: boolean
+  id?: never
+}
+
+/** A team's board by its ID, on Vercel's: one that keeps its ID whatever it's named. */
+type ById = {
+  /**
+   * Which of the team's boards this is, by its ID (`brd_…`), as `vb list` shows
+   * it: in place of `name`, never with it. Each request names the board by it, so a rename leaves
+   * it. Only on Vercel's board, the one board() picks without a `backend`: with `BOARD_URL` set, the
+   * board is the one at that URL, whatever the ID.
+   */
+  id: string
+  name?: never
+  ensure?: never
+}
+
 /** A board on a backend you pass, which says how it reaches the board itself. */
 type BackendOptions = {
   /**
@@ -117,6 +135,8 @@ type BackendOptions = {
    */
   backend: Backend
   fetch?: never
+  /** A backend you pass says which board it is. */
+  id?: never
 }
 
 /** A board on the backend board() picks: Vercel's, or with `BOARD_URL` set, the board at that URL. */
@@ -136,7 +156,7 @@ export type Runtime = {
    * The backend for a board() given none: Vercel's board, through `fetch` when it's given, or in
    * Node with `BOARD_URL` set, `http()` to that board.
    */
-  backend(fetch: typeof globalThis.fetch | undefined): Backend
+  backend(fetch: typeof globalThis.fetch | undefined, id: string | null): Backend
   /** Loads the sync engine, only for a board that syncs. */
   sync: () => Promise<typeof import('../sync/engine.ts')>
   /** Loads what the policy finds in the environment, the first time a board serves: null where nothing does, so pass `authenticate`. */
@@ -244,6 +264,7 @@ const avatarUrl = (value: string) => {
 const BOARD_NAME = /^[^/]{1,64}$/
 /** A team, by its ID or its slug. */
 const TEAM = /^[^\s/]+$/
+const BOARD_ID = /^brd_[^\s/]+$/
 
 /** Whether `name` is a board's name, such as `security`, counted as Vercel's API counts it: trimmed and NFC-normalized. */
 export const isBoardName = (name: string): boolean => BOARD_NAME.test(name.trim().normalize('NFC'))
@@ -258,8 +279,13 @@ export function createBoard(options: BoardOptions, runtime: Runtime): Board {
   if (options.name !== undefined && !isBoardName(options.name))
     throw new Error(`board: ${JSON.stringify(options.name)} isn't a board's name: one is 1 to 64 characters with no /, and another team's board takes its team apart, board({ team, name })`)
   if (options.team !== undefined && !TEAM.test(options.team)) throw new Error(`board: ${JSON.stringify(options.team)} isn't a team: pass its ID (team_…) or its slug`)
+  if (options.id !== undefined) {
+    if (options.name !== undefined) throw new Error('board: id and name each pick the board: pass one of them')
+    if (options.backend) throw new Error("board: id picks one of a team's boards on Vercel's, and a backend you pass says which board it is: leave id out")
+    if (!BOARD_ID.test(options.id)) throw new Error(`board: ${JSON.stringify(options.id)} isn't a board's ID: one starts with brd_, as vb list shows it`)
+  }
   if (options.ensure && options.name === undefined) throw new Error('board: ensure makes the board `name` names: pass name too')
-  const backend = options.backend ?? runtime.backend(options.fetch)
+  const backend = options.backend ?? runtime.backend(options.fetch, options.id ?? null)
   const policy = createPolicy(options, backend.keeps, runtime.serving, backend.trust ?? null)
   const watch = options.watch ?? {}
   const entries = options.sync ?? {}

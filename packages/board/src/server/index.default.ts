@@ -14,9 +14,9 @@ import type { ListBoardsOptions, ListedBoards } from './exports.ts'
  */
 export function board(options: BoardOptions = {}): Board {
   return createBoard(options, {
-    backend: (fetch) => {
+    backend: (fetch, id) => {
       if (!fetch) throw new Error("board: pass a fetch that sends credentials Vercel's API takes, or a backend: outside Node there's no environment to find them in")
-      return vercel({ fetch })
+      return vercel({ fetch, ...(id ? { board: id } : {}) })
     },
     sync: () => import('../sync/engine.ts'),
     serving: null,

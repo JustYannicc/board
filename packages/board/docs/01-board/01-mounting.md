@@ -190,6 +190,11 @@ import { board, listBoards } from '@vercel/board'
 const { boards } = await listBoards({ team: 'acme' })
 const incidents = board({ team: 'acme', name: boards.find((b) => b.name === 'incidents')!.name, ensure: false })
 ```
+A board's ID picks it too, in place of its name: `board({ id: 'brd_…' })`,
+as `vb list` shows it. Every request names the board by that ID, so a
+rename never moves it. `id` and `name` are one or the other, and `id` makes
+no board, so it takes no `ensure`; with `BOARD_URL` set, the board is the one
+at that URL, whatever the ID.
 
 The backend reads them once, when `board()` binds it: `binding.name`, null for
 the team's default board, `binding.team`, null for the environment's team, and
