@@ -24,7 +24,7 @@ export type BoardOptions = PolicyOptions & (BackendOptions | DefaultOptions) & (
    */
   team?: string
   /**
-   * Runs on every post and edit before it reaches the backend, whatever it came from: requests (a
+   * Runs on every post, edit, and delete before it reaches the backend, whatever it came from: requests (a
    * board on `http()` using this one included), watchers, schedules, the handle, and sync's imports.
    * Each calls `next()` to pass the write on; one that doesn't drops it.
    */

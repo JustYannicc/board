@@ -728,6 +728,21 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     return screen({ kind: 'edit', id: message.id, channel: message.channel, re: message.re, text: input.text }, actor, source, (write) => send({ ...input, text: write.text }))
   }
 
+  /** A delete through the middleware, then `send`: only the author's own, of a message that's still there, reaches it. */
+  async function screenDelete(
+    caller: Caller,
+    input: Protocol['delete']['input'],
+    signal: AbortSignal,
+    send: (input: Protocol['delete']['input']) => Promise<Protocol['delete']['output']>,
+  ): Promise<Protocol['delete']['output']> {
+    const source = sourceOf(caller)
+    if (middleware.length === 0 || source === null) return send(input)
+    const message = await ownMessage(caller, input.id, signal)
+    if (!message) return send(input)
+    const { actor } = await whoIs(caller, signal)
+    return screen({ kind: 'delete', id: message.id, channel: message.channel, re: message.re, text: '' }, actor, source, () => send(input))
+  }
+
   /**
    * Where an import came from, as the middleware is told: the platform event sync says it's from,
    * or what its entry and origin say. Null when it names an entry its caller doesn't sync, which
@@ -735,16 +750,18 @@ export async function createServe(context: BoardContext): Promise<Serve> {
    */
   async function importSource(
     caller: Caller,
-    body: Extract<Protocol['syncImport']['input'], { op: 'post' | 'edit' }>,
+    body: Extract<Protocol['syncImport']['input'], { op: 'post' | 'edit' | 'delete' }>,
     found: MessageView | null,
     signal: AbortSignal,
   ): Promise<Extract<WriteSource, { kind: 'sync' }> | null> {
-    const key = body.source?.key ?? body.from
-    if (body.source) {
+    // A delete names no event: it's where the message it takes off came from.
+    const named = body.op === 'delete' ? undefined : body.source
+    const key = named?.key ?? body.from
+    if (named) {
       const known =
         'identity' in caller
           ? (await backend.watchers(caller, {}, signal)).watchers.some((registration) => registration.owner === caller.identity.principal.id && registration.sync.some((entry) => entry.key === key))
-          : entries[body.source.key] !== undefined
+          : entries[named.key] !== undefined
       if (!known) return null
     }
     const origin = (body.op === 'post' ? body.origin : null) ?? found?.origin ?? null
@@ -752,13 +769,13 @@ export async function createServe(context: BoardContext): Promise<Serve> {
       kind: 'sync',
       key: key ?? '',
       platform: body.author.id.slice(0, Math.max(0, body.author.id.indexOf(':'))),
-      channel: body.source?.channel ?? found?.origin?.channel ?? origin?.channel ?? '',
-      thread: body.source?.thread ?? (origin ? (origin.subthread ?? origin.thread) : ''),
+      channel: named?.channel ?? found?.origin?.channel ?? origin?.channel ?? '',
+      thread: named?.thread ?? (origin ? (origin.subthread ?? origin.thread) : ''),
     }
   }
 
   /** The board message an import changes: the one it names, or the one its platform IDs are on the board as. */
-  async function importTarget(caller: Caller, body: Extract<Protocol['syncImport']['input'], { op: 'edit' }>, signal: AbortSignal): Promise<MessageView | null> {
+  async function importTarget(caller: Caller, body: Extract<Protocol['syncImport']['input'], { op: 'edit' | 'delete' }>, signal: AbortSignal): Promise<MessageView | null> {
     let id = body.message ?? null
     if (body.origin !== undefined) {
       const { thread, message } = await backend.syncFind(caller, { thread: body.origin.thread, ...(body.origin.message !== undefined ? { message: body.origin.message } : {}) }, signal)
@@ -780,7 +797,7 @@ export async function createServe(context: BoardContext): Promise<Serve> {
   }
 
   /**
-   * An import, through the middleware when it's a post or an edit that would land: what the
+   * An import, through the middleware when it's a post, an edit, or a delete that would land: what the
    * middleware passed on, or what it responded when it dropped it, for sync to tell the author on
    * the platform. A retry of one that landed stands.
    */
@@ -796,7 +813,7 @@ export async function createServe(context: BoardContext): Promise<Serve> {
       if (written !== null && (patched.op === 'post' || patched.op === 'edit') && patched.text !== written) await checkBlocks(patched.text)
       return backend.syncImport(caller, introducing(patched), signal)
     }
-    if (middleware.length === 0 || caller.origin.via?.kind === 'middleware' || (body.op !== 'post' && body.op !== 'edit')) return send(body)
+    if (middleware.length === 0 || caller.origin.via?.kind === 'middleware' || (body.op !== 'post' && body.op !== 'edit' && body.op !== 'delete')) return send(body)
     const access = accessOf(caller)
     // One that can't import goes as it came, for the backend to say why: no sync, or narrowed with x-board-can.
     if (access && (!access.anywhere('sync') || narrowed(caller))) return send(body)
@@ -832,12 +849,13 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     if ((body.origin === undefined) === (body.message === undefined)) return send(body)
     const found = await importTarget(caller, body, signal)
     const author = externalActor(body.author, await whoIs(caller, signal))
-    // Only an edit that would land reaches the middleware: the author's own, when it's named by board ID. A
+    // Only an edit or a delete that would land reaches the middleware: the author's own, when it's named by board ID. A
     // backend that names imports by the platform user alone (Vercel's, before profiles) stored them so.
     const own = found !== null && (found.by.actor === author.id || found.by.actor === body.author.id)
     if (!found || found.deleted || (access && !access.can('sync', found.channel)) || (body.message !== undefined && !own)) return send(body)
     const source = await importSource(caller, body, found, signal)
     if (!source) return send(body)
+    if (body.op === 'delete') return dropped(async () => screen({ kind: 'delete', id: found.id, channel: found.channel, re: found.re, text: '' }, author, source, async () => send(body)))
     return dropped(async () =>
       screen({ kind: 'edit', id: found.id, channel: found.channel, re: found.re, text: body.text }, author, source, async (write) => send({ ...body, text: write.text })),
     )
@@ -1029,6 +1047,8 @@ export async function createServe(context: BoardContext): Promise<Serve> {
           return settling(caller, patched.text, thread, signal, (text) => backend.edit(caller, { ...patched, text }, signal))
         })
       }
+      case 'delete':
+        return screenDelete(caller, input as Protocol['delete']['input'], signal, (screened) => backend.delete(caller, screened, signal))
       case 'syncImport':
         return syncImport(caller, input as Protocol['syncImport']['input'], signal)
       case 'schedule': {

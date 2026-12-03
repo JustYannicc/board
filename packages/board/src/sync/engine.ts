@@ -714,7 +714,7 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
     const rootId = synced?.root
     // A2's `idempotentId`, byte for byte: logs already hold these IDs, and a retry must find its own.
     const writeId = (n: number) => derivedId('board-inbound', meta.id, String(n))
-    // board()'s middleware sees each post and edit, and what it responds to one it drops is said in the platform thread.
+    // board()'s middleware sees each post, edit, and delete, and what it responds to one it drops is said in the platform thread.
     const from = { key, channel: source.via.channel, thread: source.via.thread }
     const screened = async (answer: Protocol['syncImport']['output']) => {
       if (!answer.dropped) return answer.message
@@ -816,7 +816,7 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
         const author: ExternalAuthor = 'author' in event ? event.author : { id: `${key}:system`, handle: platform.platform, name: platform.platform, avatar: null, isBot: true }
         const origin = { thread: event.subthread ?? event.thread, message: event.message }
         if (rootId !== undefined) await setExtraLabels(author, rootId)
-        if (event.kind === 'deleted') await call('syncImport', { op: 'delete', author, from: key, origin })
+        if (event.kind === 'deleted') await screened(await call('syncImport', { op: 'delete', author, from: key, origin }))
         else if (event.kind === 'edited') {
           const stored = await messageOf(id)
           const text = clampText(withNotes(overrides.text ?? event.text, stored ? notesIn(stored.text) : []), (stored?.attachments.length ?? 0) > 0)

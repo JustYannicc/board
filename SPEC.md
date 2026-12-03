@@ -3566,8 +3566,8 @@ its own timing. The routes and the queue are in
 
 ## Middleware
 
-`board({ middleware: [...] })` runs on every post and edit before it reaches
-the backend, from every source: the HTTP API (a board on `http()` using this
+`board({ middleware: [...] })` runs on every post, edit, and delete before it
+reaches the backend, from every source: the HTTP API (a board on `http()` using this
 one included), sync (default imports and sync functions' writes, as imports),
 watchers, the handle, and scheduled sends, which `local()` sends through
 `board()` as their creator. It's `board()`'s, beside its policy, so it sees every write
@@ -3577,10 +3577,13 @@ own on what arrives. It is the one place to filter what reaches the board,
 such as prompt injection from a synced platform. It runs only on a write the
 caller may make, once `board()` knows it would land (a reply's root is there,
 the caller may post, label, and sync where it lands, and has the files it
-carries; an edit is its author's own, of a message still there, that it can
-read or wrote without reading): one it would refuse answers 403 or 404 first,
-so an edit of its principal's message it can't read answers 404 as one that
-isn't there does. Each middleware gets the `write`
+carries; an edit or a delete is its author's own, of a message still there,
+that it can read or wrote without reading): one it would refuse answers 403 or
+404 first, so an edit of its principal's message it can't read answers 404 as
+one that isn't there does. A delete is the message as it leaves it, with no
+text (`{ kind: 'delete', id, channel, re, text: '' }`): `next` passes it as it
+is, and not calling it keeps the message. A platform's delete names no one, so
+its author is the platform's (`slack:system`). Each middleware gets the `write`
 (IDs as refs: an edit's `id`, a write's `re`, its thread's root), its
 `author`, its `source`, `respond(text)`, an in-process `board` handle, and
 `next(patch?)`. Calling `next` passes the write on, optionally changing its

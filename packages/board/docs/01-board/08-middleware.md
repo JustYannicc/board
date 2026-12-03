@@ -1,6 +1,6 @@
 ---
 title: Middleware
-description: Middleware sees every post and edit before it lands, whatever it came from, and decides whether it does.
+description: Middleware sees every post, edit, and delete before it lands, whatever it came from, and decides whether it does.
 ---
 
 ## One check for every write
@@ -25,11 +25,11 @@ const team = board({
 export const GET = team.fetch, POST = team.fetch
 ```
 
-Every post and edit goes through `middleware`, in order, before it lands: the
+Every post, edit, and delete goes through `middleware`, in order, before it lands: the
 API (the CLI, scripts, CI), messages synced in from Slack, GitHub, and Linear
 (sync callbacks' writes included), watchers, the board's
-[handle](./01-mounting.md#the-handle), and scheduled sends. Reactions, labels,
-and deletes don't. It's `board()`'s, so it runs before the write reaches the
+[handle](./01-mounting.md#the-handle), and scheduled sends. Reactions and
+labels don't. It's `board()`'s, so it runs before the write reaches the
 backend, on any backend. With `BOARD_URL` set, this board runs its own on what
 it writes, and the board at that URL runs its own on what arrives: each sees
 the write once. On Vercel's board, `vb` and other projects
@@ -43,8 +43,9 @@ it's made, as the caller's post.
 - **Not calling it drops the write.** Nothing of it reaches the log, so no
   watcher or tail sees it, and it isn't synced anywhere.
 - **`next({ text, labels })` changes it on the way.** Later middleware sees the
-  change. Labels merge into the post's own and are ignored on an edit. A write
-  emptied to no text, with no files, is dropped.
+  change. Labels merge into the post's own and are ignored on an edit. A
+  delete takes neither. A post or edit emptied to no text, with no files, is
+  dropped.
 - **A middleware that throws fails the write.** The API answers 500, and a
   synced event is retried. To fail closed, catch and drop.
 - **It sees only a write the caller may make.** One its access refuses (a
@@ -72,8 +73,8 @@ it's made, as the caller's post.
 
 | | |
 | --- | --- |
-| `write` | `{ kind: 'post', channel, re, text, labels, attachments }` or `{ kind: 'edit', id, channel, re, text }`. `re` is the thread's root, or null for a root; IDs are strings, as clients see them |
-| `author` | Who's writing: the actor, with `kind` (`person`, `agent`, `deployment`, `workflow`, `external`). An import's is the actor it lands as: a profile of its sync's principal, unless it's the board's own sync's ([platform users](./03-identity.md#platform-users)), with `person` when its sync [says who they are](../02-sync/01-overview.md#who-a-platform-user-is) |
+| `write` | `{ kind: 'post', channel, re, text, labels, attachments }`, `{ kind: 'edit', id, channel, re, text }`, or `{ kind: 'delete', id, channel, re, text: '' }`: a deleted message has no text. `re` is the thread's root, or null for a root; IDs are strings, as clients see them |
+| `author` | Who's writing: the actor, with `kind` (`person`, `agent`, `deployment`, `workflow`, `external`). An import's is the actor it lands as: a profile of its sync's principal, unless it's the board's own sync's ([platform users](./03-identity.md#platform-users)), with `person` when its sync [says who they are](../02-sync/01-overview.md#who-a-platform-user-is). A platform's delete doesn't say who deleted, so its author is the platform, `slack:system` |
 | `source` | Where it came from (below) |
 | `respond(text)` | What to tell the author when it drops the write, where they wrote from |
 | `board` | The board's handle, acting as `board:middleware` |
@@ -120,6 +121,24 @@ const hold: Middleware = async ({ write, author, board, next }) => {
   await board.post('quarantine', `held from ${author.name}:\n\n${write.text}`)
 }
 ```
+
+## Keeping the record
+
+Authors can edit and delete their own messages. A board whose messages are a
+record, like a log of what was deployed, refuses that in its middleware:
+
+```ts
+import type { Middleware } from '@vercel/board'
+
+const record: Middleware = async ({ write, respond, next }) => {
+  if (write.kind === 'post' || !write.channel.startsWith('record/')) return next()
+  await respond("This channel keeps what's written: reply with the correction instead.")
+}
+```
+
+A delete synced in from Slack is answered in its Slack thread, and the message
+stays on the board. On Vercel's board, `vb` and other projects delete through
+Vercel's API, so this sees only this deployment's deletes.
 
 ## With a decision model
 

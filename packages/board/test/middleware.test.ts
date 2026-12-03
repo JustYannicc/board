@@ -94,6 +94,68 @@ describe('middleware', () => {
     expect(await texts(julian, 'dev')).toEqual(['export is broken'])
   })
 
+  it('drops a delete it does not pass on, keeping the message, and passes one it does', async () => {
+    const seen: unknown[] = []
+    // Keeps the board's record: nobody deletes what landed, but an edit still goes through.
+    const appendOnly: Middleware = async ({ write, author, source, respond, next }) => {
+      if (write.kind !== 'delete') return next()
+      seen.push({ write, author: author.id, source })
+      if (write.channel === 'record') return respond("This board doesn't delete messages.")
+      await next()
+    }
+    const board = testBoard({ middleware: [appendOnly] })
+    const julian = await person(board)
+    const kept = (await julian('POST', '/messages', { channel: 'record', text: 'deployed a1b2c3' })).body.message
+    const reply = (await julian('POST', '/messages', { re: kept.id, text: 'rolled back' })).body.message
+    const scratch = (await julian('POST', '/messages', { channel: 'dev', text: 'typo' })).body.message
+
+    const dropped = await julian('POST', `/messages/${reply.id}/delete`)
+    expect(dropped.status).toBe(422)
+    expect(dropped.body.error).toEqual({ code: 'dropped', message: "This board doesn't delete messages." })
+    expect((await julian('GET', `/messages/${kept.id}`)).body.replies).toMatchObject([{ id: reply.id, text: 'rolled back', deleted: false }])
+    expect((await julian('POST', `/messages/${scratch.id}/delete`)).status).toBe(200)
+    expect((await julian('GET', `/messages/${scratch.id}`)).body.message).toMatchObject({ deleted: true })
+    expect(seen).toEqual([
+      { write: { kind: 'delete', id: reply.id, channel: 'record', re: kept.id, text: '' }, author: reply.by.actor, source: { kind: 'api' } },
+      { write: { kind: 'delete', id: scratch.id, channel: 'dev', re: null, text: '' }, author: scratch.by.actor, source: { kind: 'api' } },
+    ])
+    // The handle's own deletes go through it too.
+    const mine = await board.post('record', 'from the handle')
+    await expect(board.delete(mine.id)).rejects.toMatchObject({ code: 'dropped' })
+    expect(await texts(julian, 'record')).toEqual(['deployed a1b2c3', 'rolled back', 'from the handle'])
+  })
+
+  it("doesn't see a delete the board would refuse", async () => {
+    const seen: string[] = []
+    const board = testBoard({ middleware: [async ({ write, next }) => (seen.push(write.kind), next())] })
+    const julian = await person(board)
+    const ada = caller(board.fetch, await personToken('u_ada'), {})
+    const { id } = (await julian('POST', '/messages', { channel: 'dev', text: 'export is broken' })).body.message
+    seen.length = 0
+    expect((await ada('POST', `/messages/${id}/delete`)).status).toBe(403)
+    expect((await julian('POST', '/messages/999/delete')).status).toBe(404)
+    expect(seen).toEqual([])
+  })
+
+  it("drops a Slack delete before it reaches the board, and answers in the message's Slack thread", async () => {
+    const s = fakePlatform('slack')
+    const writes: [string, WriteSource][] = []
+    const board = testBoard({
+      sync: { slack: slack({ adapter: s.adapter }, channels({ C1: 'firehose' })) },
+      middleware: [async ({ write, source, respond, next }) => (writes.push([write.kind, source]), write.kind === 'delete' ? respond('Kept on the board.') : next())],
+    })
+    const julian = await person(board)
+    const webhook = (body: unknown) =>
+      board.fetch(new Request(`${BOARD_URL}/webhooks/slack`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+    await webhook({ type: 'message', threadId: 'slack:C1:100', id: '100', text: 'export is broken', user: 'U_ADA' })
+    await vi.waitFor(async () => expect(await texts(julian, 'firehose')).toEqual(['export is broken']))
+    await webhook({ type: 'delete', threadId: 'slack:C1:100', id: '100' })
+    await vi.waitFor(() => expect(s.posts).toMatchObject([{ threadId: 'slack:C1:100', text: expect.stringContaining('Kept on the board.') }]))
+    const slackThread: WriteSource = { kind: 'sync', key: 'slack', platform: 'slack', channel: 'slack:C1', thread: 'slack:C1:100' }
+    expect(writes).toEqual([['post', slackThread], ['delete', slackThread]])
+    expect(await texts(julian, 'firehose')).toEqual(['export is broken'])
+  })
+
   it('runs in order, and a later one sees what an earlier one changed', async () => {
     const seen: string[] = []
     const board = testBoard({
