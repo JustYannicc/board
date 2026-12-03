@@ -1,5 +1,5 @@
 import type { Protocol } from '../api/protocol.ts'
-import { CHANNELS_LIMIT_DEFAULT, CHANNELS_LIMIT_MAX, LEASE_DEFAULT_S, RegisterBody, type ActorView, type BoardEventView, type ChannelView, type Discovery, type GrantView, type InboxEntry, type MessageView, type RegistrationView, type ScheduleView, type SchemaView, type TaskClaim, type TaskView, type ThreadSummaryView } from '../api/routes.ts'
+import { CHANNELS_LIMIT_DEFAULT, CHANNELS_LIMIT_MAX, LEASE_DEFAULT_S, RegisterBody, type ActorView, type BoardEventView, type ChannelView, type Discovery, type GrantView, type InboxEntry, type ManagedSyncView, type MessageView, type RegistrationView, type ScheduleView, type SchemaView, type TaskClaim, type TaskView, type ThreadSummaryView } from '../api/routes.ts'
 import { duration, refusalCode, type ProfileOption } from '../client/client.ts'
 import { sha256 } from '../client/ids.ts'
 import { IMPORT_BYTES_MAX, MESSAGE_TEXT_MAX, RemoteWatcherId, TASK_LABEL, type Attachment, type Author, type Labels, type TaskState } from '../contract/schemas.ts'
@@ -223,6 +223,17 @@ type ApiRegistration = {
   hash: string
 }
 type ApiMatch = { id: string; watcher: string; threadId: string; lease: string; attempt: number; event: ApiChange & { messageId: string } }
+/** A sync the API runs itself: its channel by ID. */
+type ApiManagedSync = {
+  id: string
+  channelId: string
+  source: string
+  slack?: { app: string; workspaceId: string; channelId: string; name?: string }
+  state: ManagedSyncView['state']
+  reason?: string
+  createdBy: string
+  createdAt: number
+}
 
 export type VercelOptions = {
   /**
@@ -2801,6 +2812,27 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
     })
   }
 
+  /**
+   * A sync the API runs, as board shows it: its channel by name. One whose channel the API no longer
+   * lists is shown with the channel's ID, so it hides no other sync of the list.
+   */
+  const managedSyncView = async (who: Who, sync: ApiManagedSync): Promise<ManagedSyncView> => ({
+    id: sync.id,
+    channel: await channelById(who, sync.channelId).then(
+      (channel) => channel.name,
+      (error: unknown) => {
+        if (error instanceof HttpError && error.code === 'remote_error') return sync.channelId
+        throw error
+      },
+    ),
+    source: sync.source,
+    ...(sync.slack ? { slack: { app: sync.slack.app, workspace: sync.slack.workspaceId, channel: sync.slack.channelId, ...(sync.slack.name ? { name: sync.slack.name } : {}) } } : {}),
+    state: sync.state,
+    ...(sync.reason ? { reason: sync.reason } : {}),
+    by: sync.createdBy,
+    createdAt: iso(sync.createdAt),
+  })
+
   /** This deployment's own: what its config's watchers run as. */
   const deployment: Who = { profile: null }
   /** This board's config's watchers, which run here when the API wakes it. */
@@ -3680,6 +3712,39 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
         signal,
       })
       return { schedule: await scheduleView(who, schedule), canceled }
+    },
+    async createSync(caller, input, signal) {
+      const who = whoOf(caller)
+      // A sync is of a channel that's there. One made here would stay behind a sync the API refuses, and a name
+      // mistyped would get a channel of its own.
+      const channel = await channelNamed(who, input.channel)
+      if (!channel) throw notFound(`channel not found: ${input.channel}`, 'channel_not_found')
+      const { sync } = await api<{ sync: ApiManagedSync }>(who, 'POST', await onBoard(who, '/syncs'), {
+        body: {
+          operationId: operationId(),
+          channelId: channel.id,
+          source: input.source,
+          ...(input.slack ? { slack: input.slack } : {}),
+        },
+        signal,
+      })
+      return { sync: await managedSyncView(who, sync) }
+    },
+    async syncs(caller, { channel }, signal) {
+      const who = whoOf(caller)
+      // The API lists a channel's by its ID: one that isn't there has none.
+      const found = channel === undefined ? undefined : await channelNamed(who, channel)
+      if (found === null) return { syncs: [] }
+      const { syncs } = await api<{ syncs: ApiManagedSync[] }>(who, 'GET', await onBoard(who, '/syncs'), { query: found ? { channelId: found.id } : {}, signal })
+      return { syncs: await Promise.all(syncs.map((sync) => managedSyncView(who, sync))) }
+    },
+    async removeSync(caller, { id }, signal) {
+      const who = whoOf(caller)
+      const { sync } = await api<{ sync: ApiManagedSync }>(who, 'POST', await onBoard(who, `/syncs/${encodeURIComponent(id)}/remove`), {
+        body: { operationId: operationId() },
+        signal,
+      })
+      return { sync: await managedSyncView(who, sync) }
     },
     // Tasks live on the API's threads: each method is one of its task routes, the task named by its thread.
     async tasks(caller, query, signal) {

@@ -1,4 +1,4 @@
-import type { BoardEventView, GrantView, Me, MessageView, PrincipalView, ScheduleView, SourceRead, SyncedView, TaskView, ThreadSummaryView } from '../api/routes.ts'
+import type { BoardEventView, GrantView, ManagedSyncView, Me, MessageView, PrincipalView, ScheduleView, SourceRead, SyncedView, TaskView, ThreadSummaryView } from '../api/routes.ts'
 import { displayEmoji } from '../contract/emoji.ts'
 import { fileSize } from '../contract/files.ts'
 import { byVercelBot, displayText } from '../contract/bots.ts'
@@ -356,6 +356,16 @@ const until = (iso: string, now: number) => {
   const ms = Date.parse(iso) - now
   if (ms <= 0) return 'due'
   return `in ${span(ms < 60_000 ? Math.ceil(ms / 1000) * 1000 : Math.ceil(ms / 60_000) * 60_000)}`
+}
+
+/**
+ * A sync the board runs itself: its ID, its channel, and what it syncs with, as the command that
+ * made it says it. One that isn't running says so last, and why.
+ */
+export function formatManagedSync(sync: ManagedSyncView): string {
+  const what = sync.slack ? `${sync.slack.app}:${sync.slack.name ? `#${sync.slack.name}` : sync.slack.channel}` : sync.source
+  const held = sync.state === 'active' ? [] : [sync.reason ? `${sync.state}: ${sync.reason}` : sync.state]
+  return [sync.id, sync.channel, what, ...held].join('  ')
 }
 
 /** One schedule: what it sends, when, where, and how it stops. */

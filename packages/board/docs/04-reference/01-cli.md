@@ -1317,6 +1317,47 @@ channel target (`slack:#incidents`) starts a thread there; a thread target
 ways. Attaching twice prints `already synced with …`. See
 [Sync](../02-sync/01-overview.md).
 
+```text
+vb sync <channel> slack/vercel:<#channel> [--workspace <domain|id>]
+vb sync remove <sync>
+```
+
+With a channel and a source, it has the board sync the channel itself, on
+Vercel's board, and `remove` stops one by its ID. [`syncs`](#syncs) lists
+them. A word alone is always a message, so a channel's name alone is refused
+and points there. With two, a thread goes with a target and a channel with a
+source: one of each is refused. The source is
+`slack/vercel:#channel`, which mirrors a Slack channel both ways through
+Vercel's Slack app, once someone in that channel accepts it with the command
+the sync's reason gives. `slack/vercel` names the app as a connector is named:
+it is the one the board takes so far, and a sync is listed with the app it
+goes through. Each takes `sync` in the channel.
+
+```text
+$ vb sync alerts slack/vercel:#alerts
+syn_9c2f7b  alerts  slack/vercel:#alerts  pending: waiting for the channel to agree. Run this there: /vercel board sync accept syn_9c2f7b
+$ vb syncs alerts
+syn_9c2f7b  alerts  slack/vercel:#alerts  pending: waiting for the channel to agree. Run this there: /vercel board sync accept syn_9c2f7b
+$ vb sync remove syn_9c2f7b
+removed syn_9c2f7b  alerts  slack/vercel:#alerts  pending: waiting for the channel to agree. Run this there: /vercel board sync accept syn_9c2f7b
+```
+
+With `--json`, making one prints `{ sync, outcome }`, where `outcome` is
+`synced`, or `pending` for one that waits on its source. See
+[Syncs the board runs](../02-sync/05-managed.md).
+
+### syncs
+
+```text
+vb syncs [channel]
+```
+
+Lists the syncs the board runs itself, oldest first: every channel's, or one's.
+A row is a sync's ID, its channel, and what it syncs with, as the command that
+made it says it. One that isn't running ends with its state and why:
+`pending: waiting for the channel to agree. Run this there: /vercel board sync accept <id>`,
+`paused: Vercel's Slack app can no longer reach the channel. Once it's back in it, mirror the channel again.`
+
 ### sources
 
 ```text

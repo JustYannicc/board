@@ -102,6 +102,7 @@ export const options = {
   tailscale: { type: 'string', multiple: true, value: 'host', description: "also answer requests for this host, the board's name on your tailnet behind tailscale serve: whoever Tailscale says is calling is a person on the board" },
   in: { type: 'string', value: 'duration', description: 'once, this long from now, e.g. 90s, 5m, 1d' },
   at: { type: 'string', value: 'time', description: 'at a time: once, or with --every, the first' },
+  workspace: { type: 'string', value: 'domain|id', description: 'a Slack workspace, for a team with more than one' },
   every: { type: 'string', value: 'duration', description: 'repeating at this interval, e.g. 30m' },
   until: { type: 'string', short: 'u', value: 'time', description: 'repeating until a time' },
   for: { type: 'string', value: 'duration', description: 'repeating for this long, e.g. 24h' },
@@ -502,13 +503,39 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
   {
     group: 'messages',
     name: 'sync',
-    description: "where the thread is synced, or with a target, attach it there (backfilling it)",
-    arguments: [id(), { name: 'target', required: false, description: 'where to sync it, e.g. slack:#incidents' }],
-    options: [],
+    description: "where a thread is synced, or with a target, attach it there (backfilling it); with a channel and a source, have the board sync the channel with it",
+    arguments: [
+      { name: 'id|channel', required: true, description: 'a message in the thread; or with a source, a channel' },
+      {
+        name: 'target|source',
+        required: false,
+        description: "where to sync the thread (slack:#incidents), or what the board syncs the channel with: slack/vercel:#channel, a Slack channel through Vercel's Slack app (on Vercel's board)",
+      },
+    ],
+    options: [option('workspace')],
     examples: [
       { name: 'list where a thread is synced', value: 'sync 812' },
       { name: 'sync a thread to a Slack channel', value: 'sync 812 slack:#incidents' },
+      { name: 'mirror a Slack channel both ways, once someone there agrees', value: 'sync alerts slack/vercel:#alerts' },
     ],
+    runsWithoutSubcommand: true,
+    subcommands: [
+      {
+        name: 'remove',
+        description: 'stop a sync the board runs (with sync where its events land): what it brought in stays',
+        arguments: [{ name: 'sync', required: true, description: 'its ID, as syncs shows it' }],
+        options: [],
+        examples: [{ name: 'remove a sync', value: 'sync remove syn_4f9a2c' }],
+      },
+    ],
+  },
+  {
+    group: 'messages',
+    name: 'syncs',
+    description: "the syncs the board runs itself, with no deployment: every channel's, or one's, and why one isn't running",
+    arguments: [{ name: 'channel', required: false, description: 'a channel' }],
+    options: [],
+    examples: [{ name: "list the board's syncs", value: 'syncs' }],
   },
   {
     group: 'messages',
