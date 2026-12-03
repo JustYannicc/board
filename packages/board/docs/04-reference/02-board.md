@@ -97,7 +97,7 @@ A watcher's `run({ event, board })` gets the handle acting as the watcher, and
 ### sandboxPolicy
 
 ```ts
-sandboxPolicy(options?: { profile?: { name: string; avatar?: string }; can?: Can | string; token?: string }): Promise<SandboxPolicy>
+sandboxPolicy(options?: { profile?: { name: string; avatar?: string }; can?: Can | string; token?: string; restOfHost?: 'refuse' | 'pass' }): Promise<SandboxPolicy>
 ```
 
 A Vercel Sandbox network policy that hands this board, and nothing else, to a
@@ -109,7 +109,11 @@ replaces with the credential on the way out. Its proxy adds the credential
 handle's from `as()`: one or the other, or it fails with `invalid_profile`), and
 `x-board-can` (`can`, or read, post, react, and label everywhere) to the
 sandbox's requests for the board's own routes, on Vercel's board as on any
-other. See [Hand a board to a sandboxed agent](../03-guides/06-sandboxed-agents.md).
+other. It refuses everything else on the board's host, or with
+`restOfHost: 'pass'`, only what's under the board's own paths, and leaves the
+rest of the host to
+[the rules after the board's](../03-guides/06-sandboxed-agents.md#reach-the-rest-of-the-boards-host).
+See [Hand a board to a sandboxed agent](../03-guides/06-sandboxed-agents.md).
 
 ```ts
 import { board } from '@vercel/board'

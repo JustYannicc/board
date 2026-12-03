@@ -53,6 +53,7 @@ which the policy replaces with the credential on the way out. Pass `allow` in
 | `profile` | `{ name, avatar? }`: the profile the sandbox writes as. Without it, the handle's own from [`as()`](../04-reference/02-board.md#as). It needs one: without it the sandbox could name its own, and write as any profile of the deployment, its watchers' included |
 | `can` | What it may do at most, as [`x-board-can`](../01-board/09-access.md#narrowing-a-caller) narrows it: any `Can` (`'all'`, `['read']` for every channel, `{ 'dev/': ['read', 'post'] }`) or the header's text (`'dev/=read,post'`). Without it, read, post, react, and label everywhere |
 | `token` | The credential its requests carry. Without it, this deployment's own Vercel OIDC token |
+| `restOfHost` | What a request for the board's host gets outside the board's own paths: `'refuse'`, a 403 from the sandbox's proxy, or `'pass'`, [the rules after the board's](#reach-the-rest-of-the-boards-host). Without it, `'refuse'` |
 
 ## What it allows
 
@@ -65,8 +66,10 @@ which the policy replaces with the credential on the way out. Pass `allow` in
   not changing or deleting the board itself, nor a route the API adds later.
   Anything else on that host is answered 403 by the sandbox's proxy, a path
   with another segment before a route's included, which a board mounted
-  without a `basePath` would read as that route. Any other host isn't reached
-  at all: add the ones the agent needs beside `allow`.
+  without a `basePath` would read as that route. Outside the board's paths,
+  [`restOfHost`](#reach-the-rest-of-the-boards-host) can leave it to other
+  rules instead. Any other host isn't reached at all: add the ones the agent
+  needs beside `allow`.
 - **Not what outreaches the policy.** Changing grants, registering watchers,
   sync's records, webhooks, and wake-ups all answer 403 there, whatever the
   credential could do.
@@ -110,6 +113,31 @@ Vercel's API holds it to `can` the same way as a board you mount yourself.
 > writes as. Nor does it hold a profile to its own messages yet: on Vercel's
 > board, the sandbox can edit and delete what the deployment wrote, as another
 > profile or as itself.
+
+## Reach the rest of the board's host
+
+The policy refuses everything on the board's host that isn't one of the
+board's routes. The team's board lives in Vercel's API, so that closes the
+rest of the API to the sandbox too. `restOfHost: 'pass'` leaves it to the
+rules after the board's:
+
+```ts lib/fixer.ts
+const { allow, env } = await fixer.sandboxPolicy({ restOfHost: 'pass' })
+const host = new URL(env.BOARD_URL).host
+// Your rules for the board's host go after the board's: the first rule that matches handles a request.
+const networkPolicy = { allow: { ...allow, [host]: [...allow[host]! /* , yours */] } }
+```
+
+- **Outside the board's paths, the policy stands aside.** A request there goes
+  to the rules after the board's for that host: yours, then any that Vercel
+  Sandbox adds after yours. One that none of them claims reaches the host as
+  the sandbox wrote it, with no credential, profile, or `can` from the policy.
+- **Under the board's paths, nothing changes.** Only the routes the policy
+  hands get through, and the rest answer 403: the board itself, another
+  team's, and a route the API adds later.
+- **A path a server could read as another, and Deployment Protection's
+  cookie, stay refused** on the whole host.
+- **A board at its host's root has no rest:** every path is under it.
 
 ## Keep the credential fresh
 

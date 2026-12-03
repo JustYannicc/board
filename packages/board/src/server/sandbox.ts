@@ -60,6 +60,13 @@ export type SandboxPolicyOptions = {
    * board's URL, which dies with the function's own: hand the sandbox a new policy before it does.
    */
   token?: string
+  /**
+   * What a request for the board's host gets outside the board's own paths: `'refuse'`, a 403 from
+   * the sandbox's proxy, or `'pass'`, the rules after the board's for that host, and where none
+   * claims it, the host itself, with nothing the policy adds. Under the board's paths, what isn't a
+   * route the policy hands is refused either way. Without one, `'refuse'`.
+   */
+  restOfHost?: 'refuse' | 'pass'
 }
 
 /** A route a sandbox reaches: its method, and its path after the board's URL's, `:name` standing for a segment (`/messages/:id`). */
@@ -116,8 +123,26 @@ const WITHHELD = ['grants', 'watchers', 'wake', 'webhooks', 'sync', 'inbox', 'so
 
 const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+/** A path as a pattern its rules start with, without the slashes it ends in. */
+const pathPattern = (path: string) => escaped(path.replace(/\/+$/, ''))
+
 /** `value` in any case, as a router that ignores case reads it: a regular expression without flags, as RE2 and JavaScript both take it. */
 const caseless = (value: string) => [...value].map((char) => (/[a-z]/i.test(char) ? `[${char.toLowerCase()}${char.toUpperCase()}]` : escaped(char))).join('')
+
+/** A character as a router that ignores case and decodes percent-encoding reads it: either case, or either one percent-encoded. */
+const loose = (char: string) => {
+  const forms = [...new Set([char.toLowerCase(), char.toUpperCase()])]
+  const encoded = forms.map((form) => `%${[...form.charCodeAt(0).toString(16).padStart(2, '0')].map((digit) => (/[a-f]/.test(digit) ? `[${digit}${digit.toUpperCase()}]` : digit)).join('')}`)
+  return `(?:${[...forms.map(escaped), ...encoded].join('|')})`
+}
+
+/** A path as a router that ignores case, decodes percent-encoding, and collapses slashes reads it: what a refusal matches, so no spelling of the path slips past it. */
+const loosePath = (path: string) =>
+  path
+    .split('/')
+    .filter(Boolean)
+    .map((segment) => `/+${[...segment].map(loose).join('')}`)
+    .join('')
 
 /** A path segment, percent-encoded as clients write them; the first rule refuses a dot segment and an encoded slash or dot. */
 const SEGMENT = "(?:[A-Za-z0-9_.@~:+=,!$&'*-]|%[0-9A-Fa-f]{2})+"
@@ -147,11 +172,12 @@ const refused = (why: string) => ({ response: { statusCode: 403, body: JSON.stri
  * The policy that hands the board `reach` names to a sandbox: its host, and on it only the board's
  * own routes, under its URL's path and with its query (`teamId`), each request carrying `reach`'s
  * headers. Anything else on the host is refused there; any other host, the sandbox doesn't reach.
- * Its `env` points `vb` in the sandbox at the board.
+ * With `restOfHost: 'pass'`, only what's under the board's own paths is refused, and the rest of the
+ * host is left to the rules after these. Its `env` points `vb` in the sandbox at the board.
  */
-export function boardPolicy(reach: SandboxReach): SandboxPolicy {
+export function boardPolicy(reach: SandboxReach, { restOfHost }: Pick<SandboxPolicyOptions, 'restOfHost'> = {}): SandboxPolicy {
   const url = new URL(reach.url)
-  const prefix = escaped(url.pathname.replace(/\/+$/, ''))
+  const prefix = pathPattern(url.pathname)
   const query = [...url.searchParams].map(([key, value]) => ({ key: { exact: key }, value: { exact: value } }))
   const scoped = (match: SandboxMatch): SandboxMatch => (query.length > 0 ? { ...match, queryString: query } : match)
   const transform = [{ headers: { ...reach.headers } }]
@@ -164,11 +190,12 @@ export function boardPolicy(reach: SandboxReach): SandboxPolicy {
         { match: { queryString: [{ key: { regex: `^${caseless('x-vercel-set-bypass-cookie')}$` } }] }, ...refused('not a board route') },
         { match: { headers: [{ key: { exact: 'x-vercel-set-bypass-cookie' } }] }, ...refused('not a board route') },
         ...routeRules(prefix, reach.routes, scoped, transform),
-        ...(reach.under ?? []).flatMap(({ path, routes }) => routeRules(escaped(path.replace(/\/+$/, '')), routes, scoped, transform)),
+        ...(reach.under ?? []).flatMap(({ path, routes }) => routeRules(pathPattern(path), routes, scoped, transform)),
         ...(reach.reads ?? []).map((path) => ({ match: scoped({ path: { exact: path }, method: ['GET'] }), transform })),
         // Named apart for its answer, in any case, as a router that ignores case would read one.
         { match: { path: { regex: `^${prefix}/(?:${WITHHELD.map(caseless).join('|')})(?:/|$)` } }, ...refused("not a route this sandbox's policy hands it") },
-        refused("not this board's"),
+        // A board at its host's root has no rest: every path is under it.
+        restOfHost === 'pass' ? { match: { path: { regex: `^(?:${[url.pathname, ...(reach.under ?? []).map(({ path }) => path)].map(loosePath).join('|')})(?:/|$)` } }, ...refused("not this board's") } : refused("not this board's"),
       ],
     },
     env: { BOARD_URL: reach.url, BOARD_TOKEN: SANDBOX_TOKEN },

@@ -2017,7 +2017,7 @@ const reply = await team.wait({ re: msg.id, after: msg.id }, { timeout: '30m' })
   narrowed caller (never its deployment's integration: no watchers'
   registrations or sync's records, the inbox included). A narrowed handle's
   `as()` and `sandboxPolicy()` take what both it and their own `can` allow.
-- **`sandboxPolicy({ profile?, can?, token? })` hands the board to a
+- **`sandboxPolicy({ profile?, can?, token?, restOfHost? })` hands the board to a
   sandboxed agent:** a Vercel Sandbox network policy (`allow`, a
   structural type: board depends on no sandbox SDK) and the sandbox's `env`
   (`BOARD_URL`, the board's URL, and `BOARD_TOKEN`, a placeholder for `vb` to
@@ -2042,7 +2042,10 @@ const reply = await team.wait({ re: msg.id, after: msg.id }, { timeout: '30m' })
   or the header's own text. It refuses `grants`, `watchers`,
   `sync`, `inbox`, `sources`, `webhooks`, and `wake` under it in any case, dot
   segments, encoded slashes and dots, and `x-vercel-set-bypass-cookie` (as a
-  header or a query key), and blocks every other host. A caller merges its own hosts by spreading `allow`. Each backend
+  header or a query key), and blocks every other host. With
+  `restOfHost: 'pass'`, it refuses what isn't a route it hands only under the
+  board's own paths, and a request for the rest of the host goes to the rules
+  after the board's, or with none, to the host as the sandbox wrote it. A caller merges its own hosts by spreading `allow`. Each backend
   says how a sandbox reaches its board (`Backend.sandbox`); a board that keeps
   itself uses its own URL. On `vercel()` the profile goes as
   `apiProfileHeaders` sends it, and `x-board-can` as on any board, which the

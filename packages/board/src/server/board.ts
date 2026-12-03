@@ -77,7 +77,8 @@ export type Board = BoardClient & {
    * deployment's own OIDC token, or `token`), the profile (`profile`, or this handle's from `as()`),
    * and `x-board-can` (`can`, or read, post, react, and label everywhere) to its requests for the
    * board's own routes, so none of them enters the sandbox; every other host is blocked. Spread
-   * `allow` beside your own hosts' rules to merge them. An OIDC token dies with the function that got
+   * `allow` beside your own hosts' rules to merge them. With `restOfHost: 'pass'`, the rest of the
+   * board's host is left to the rules after the board's. An OIDC token dies with the function that got
    * it: hand the sandbox a new policy (`sandbox.update({ networkPolicy })`) before it expires.
    */
   sandboxPolicy(options?: SandboxPolicyOptions): Promise<SandboxPolicy>
@@ -371,7 +372,7 @@ export function createBoard(options: BoardOptions, runtime: Runtime): Board {
     const can = within(heldBy(caller), canOf(options.can))
     const input: SandboxInput = { profile: named, can, token: options.token }
     try {
-      return boardPolicy(backend.sandbox ? await backend.sandbox(input) : await ownReach(input))
+      return boardPolicy(backend.sandbox ? await backend.sandbox(input) : await ownReach(input), { restOfHost: options.restOfHost })
     } catch (error) {
       if (error instanceof HttpError) throw new BoardError(error.code, error.message, error.status, { ...(error.hint !== undefined ? { hint: error.hint } : {}), origin: error.origin })
       throw error

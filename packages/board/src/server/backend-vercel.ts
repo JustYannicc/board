@@ -4248,8 +4248,13 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
         headers: { ...credential, ...apiProfileHeaders(profile), 'x-board-can': can },
         routes: SANDBOX_ROUTES,
         reads: ['/v1/messageboard/me'],
-        // Its tasks are the same board's, at version 2 of the API.
-        under: [{ path: `/v2/messageboard${board}`, routes: SANDBOX_TASK_ROUTES }],
+        under: [
+          // Its tasks are the same board's, at version 2 of the API.
+          { path: `/v2/messageboard${board}`, routes: SANDBOX_TASK_ROUTES },
+          // Board names and encoded IDs can address the same board outside its literal ID path.
+          { path: '/v1/messageboard/boards', routes: [] },
+          { path: '/v2/messageboard/boards', routes: [] },
+        ],
       }
     },
     /**
