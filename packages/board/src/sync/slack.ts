@@ -34,6 +34,8 @@ export type SlackClient = {
     info(args: { user: string }): Promise<{ user?: SlackUser }>
     lookupByEmail?(args: { email: string }): Promise<{ user?: SlackUser }>
   }
+  /** A bot's name and picture, for a message an app posts with no user of its own; needs `users:read`. */
+  bots?: { info(args: { bot: string }): Promise<{ bot?: SlackBot }> }
   files?: {
     delete(args: { file: string }): Promise<unknown>
     /** Uploads files and shares them in one message, with `initial_comment` as its text; needs `files:write`. */
@@ -295,12 +297,17 @@ type SlackUser = {
 }
 
 type SlackFile = { name?: string; title?: string; permalink?: string }
+/** A bot as Slack describes it: in `bots.info`, and in a message's `bot_profile`. */
+type SlackBot = { name?: string; icons?: { image_72?: string; image_48?: string } }
 type SlackMessage = {
   ts?: string
   text?: string
   user?: string
   username?: string
-  bot_profile?: { name?: string }
+  bot_id?: string
+  bot_profile?: SlackBot
+  /** The picture a message was posted under, where it names one. */
+  icons?: SlackBot['icons']
   files?: SlackFile[]
   thread_ts?: string
   reply_count?: number
@@ -586,6 +593,26 @@ export class SlackProvider extends ChatSyncProvider<SlackEvent> {
       }
       return promise
     }
+
+    // An app that posts with no user of its own, as it answers a slash command or through an incoming webhook, is
+    // known by a bot ID, which `users.info` doesn't know. Slack's record of it comes from bots.info, once each.
+    const bots = new Map<string, Promise<SlackBot | null>>()
+    function botOf(bot: string): Promise<SlackBot | null> {
+      let promise = bots.get(bot)
+      if (!promise) {
+        promise = client()
+          .then(async (web) => (await web?.bots?.info({ bot }))?.bot ?? null)
+          .catch(() => null)
+        bots.set(bot, promise)
+      }
+      return promise
+    }
+    /** The message as a bot posted it with no user, or nothing: one a user wrote, or a bot's own user, is the adapter's to name. */
+    const fromBot = (raw: unknown) => {
+      const event = raw as SlackMessage | null
+      return event && !event.user && event.bot_id ? (event as SlackMessage & { bot_id: string }) : null
+    }
+    const pictureOf = (icons: SlackBot['icons']) => icons?.image_72 ?? icons?.image_48 ?? null
 
     // Slack's own mrkdwn → markdown, the way Chat SDK reads every Slack message.
     const converter = (options.adapter as { formatConverter?: { toAst(text: string): Parameters<typeof stringifyMarkdown>[0] } }).formatConverter
@@ -888,7 +915,19 @@ export class SlackProvider extends ChatSyncProvider<SlackEvent> {
           },
         }]
       },
-      avatar: (message: ChatMessage) => (message.author.userId ? avatarOf(message.author.userId) : Promise.resolve(null)),
+      // The adapter calls an app that posts with no user "unknown" unless the message sets a username. What the
+      // message says of the app goes first, then Slack's record of the bot, then its ID, as for a user Slack won't describe.
+      async author(author, raw) {
+        const event = fromBot(raw)
+        if (!event) return null
+        const name = event.username || event.bot_profile?.name || (await botOf(event.bot_id))?.name || event.bot_id
+        return { id: `slack:user:${author.userId}`, handle: name, name, avatar: null, isBot: true }
+      },
+      async avatar(message: ChatMessage) {
+        const event = fromBot(message.raw)
+        if (!event) return message.author.userId ? avatarOf(message.author.userId) : null
+        return pictureOf(event.icons) ?? pictureOf(event.bot_profile?.icons) ?? pictureOf((await botOf(event.bot_id))?.icons)
+      },
       groupThread: (thread) => thread,
       // A Slack thread is named by its root message's ts.
       isRoot: (thread, messageId) => thread.slice(thread.lastIndexOf(':') + 1) === messageId,

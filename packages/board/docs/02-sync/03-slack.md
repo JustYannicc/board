@@ -87,6 +87,11 @@ most once a minute, while the other channels sync.
 
 - **Messages, replies, edits, deletes, and reactions,** both ways. Slack's mrkdwn
   arrives as markdown, and the board's markdown posts back as Slack formatting.
+- **Who wrote it.** A person's message comes in under their Slack name, handle,
+  and picture. An app that posts with no user of its own, as it answers a slash
+  command or through an incoming webhook, is named as its message names it, then
+  from Slack's record of the bot (`bots.info`, under `users:read`), then by its
+  bot ID.
 - **Mentions** sync both ways by the user's ID. `<@U0456>` comes in as a
   mention of that user, `@[slack:user:U0456]` under key `slack`, and the board
   meets them, by their Slack name, handle, and picture, though they never

@@ -30,7 +30,8 @@ export type ChatTransport = Omit<ProviderOptions, 'uploadsFiles'> & {
   mentionById?(id: string): string | null
   /** The platform's users a message's text mentions as `@[<their id>]`, which `markdown` wrote there. */
   mentioned?(text: string): Promise<ExternalAuthor[]>
-  author?(author: ChatAuthor, raw: unknown): ExternalAuthor
+  /** Who wrote a message or reacted, where the platform knows them better than the adapter's record does. Nothing keeps the adapter's. */
+  author?(author: ChatAuthor, raw: unknown): ExternalAuthor | null | Promise<ExternalAuthor | null>
   /** A channel's name as its native ID. Without it, a name is the ID. */
   resolveChannel?(key: string): Promise<string>
   /**
@@ -154,12 +155,12 @@ export abstract class ChatSyncProvider<E extends ProviderEvent = ProviderEvent> 
     return `edited:${location}|${createHash('sha256').update(message.text).digest('base64url')}${Number.isFinite(at) ? `|${at}` : ''}`
   }
 
-  protected author(author: ChatAuthor, raw: unknown) {
-    return this.transport.author?.(author, raw) ?? externalAuthor(this.platform, author)
+  protected async author(author: ChatAuthor, raw: unknown) {
+    return (await this.transport.author?.(author, raw)) ?? externalAuthor(this.platform, author)
   }
 
   protected async authorOf(message: ChatMessage) {
-    const author = this.author(message.author, message.raw)
+    const author = await this.author(message.author, message.raw)
     const avatar = await this.transport.avatar?.(message).catch(() => null)
     return avatar ? { ...author, avatar } : author
   }
@@ -174,7 +175,7 @@ export abstract class ChatSyncProvider<E extends ProviderEvent = ProviderEvent> 
       const emoji = (event.emoji?.name ?? event.rawEmoji).toLowerCase().replace(/[^a-z0-9_+-]/g, '_').slice(0, 64) || 'unknown'
       return { dedupe, raw: event.raw, event: {
         kind: 'reaction', ...this.locationOf(key, event.threadId), message: event.messageId,
-        emoji, added: event.added, author: this.author(event.user, event.raw),
+        emoji, added: event.added, author: await this.author(event.user, event.raw),
       } }
     }
     const message = input.message
