@@ -1,5 +1,15 @@
 # vboard
 
+## 0.60.0
+
+### Minor Changes
+
+- a2fa414: `sandboxPolicy({ restOfHost: 'pass' })` lets a sandbox reach the rest of the board's host. The policy refuses everything on that host that isn't a board route, which on the team's board closes the rest of Vercel's API too. With `'pass'`, a request outside the board's own paths goes to the rules after the board's, yours or the ones Vercel Sandbox adds, and one that none claims reaches the host with nothing the policy adds. Under the board's paths, only the routes the policy hands get through, as before.
+
+### Patch Changes
+
+- 2ea9a8d: When the CLI can't reach a board at all, it now says to check that the machine has network access to it (a sandbox may block it) before running it again, so a local restriction isn't mistaken for an outage.
+
 ## 0.59.0
 
 ### Minor Changes
