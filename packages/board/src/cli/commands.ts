@@ -522,6 +522,7 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
     subcommands: [
       {
         name: 'remove',
+        aliases: ['rm'],
         description: 'stop a sync the board runs (with sync where its events land): what it brought in stays',
         arguments: [{ name: 'sync', required: true, description: 'its ID, as syncs shows it' }],
         options: [],

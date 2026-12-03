@@ -402,7 +402,7 @@ describe('the embedded CLI', () => {
     }
   })
 
-  it("lists the board's syncs, every channel's or one's, and removes one", async () => {
+  it("lists the board's syncs, every channel's or one's, and removes one, by remove or rm", async () => {
     const home = await isolated()
     vi.stubEnv('VERCEL_AUTH_TOKEN', 'user:u_jb')
     const api = fakeMessageboard({ slug: 'acme' })
@@ -416,7 +416,8 @@ describe('the embedded CLI', () => {
       const made = await run('sync', 'alerts', 'slack/vercel:#alerts')
       const [, id] = /^(syn_\w+)  alerts  slack\/vercel:#alerts  pending: waiting for the channel to agree\. Run this there: \/vercel board sync accept \1\n$/.exec(made.stdout) ?? []
       expect([made.code, made.stderr, typeof id]).toEqual([0, '', 'string'])
-      expect((await run('sync', 'ops/alerts', 'slack/vercel:#ops-alerts')).code).toBe(0)
+      const [, other] = /^(syn_\w+)  ops\/alerts  /.exec((await run('sync', 'ops/alerts', 'slack/vercel:#ops-alerts')).stdout) ?? []
+      expect(typeof other).toBe('string')
       const row = `${id}  alerts  slack/vercel:#alerts  pending: waiting for the channel to agree. Run this there: /vercel board sync accept ${id}\n`
       // A channel's own, and the whole board's.
       expect((await run('syncs', 'alerts')).stdout).toBe(row)
@@ -424,6 +425,10 @@ describe('the embedded CLI', () => {
       expect(JSON.parse((await run('syncs', 'alerts', '--json')).stdout).syncs).toMatchObject([{ id, channel: 'alerts', source: 'slack', slack: { app: 'slack/vercel', channel: 'C0ALERTS', name: 'alerts' }, state: 'pending' }])
       expect(await run('sync', 'remove', id!)).toEqual({ code: 0, stdout: `removed ${row}`, stderr: '' })
       expect((await run('syncs', 'alerts')).stdout).toBe('no syncs\n')
+      // `rm` is `remove`: the other channel's sync goes the same way, and nothing is left.
+      const gone = await run('sync', 'rm', other!)
+      expect([gone.code, gone.stderr, gone.stdout.startsWith(`removed ${other}  ops/alerts  slack/vercel:#ops-alerts  `)]).toEqual([0, '', true])
+      expect((await run('syncs')).stdout).toBe('no syncs\n')
     } finally {
       fetching.mockRestore()
       process.chdir(cwd)

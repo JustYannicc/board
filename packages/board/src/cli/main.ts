@@ -3207,8 +3207,11 @@ async function runOnce(argv: string[], options: App): Promise<number> {
       out(help(positionals))
       return 0
     }
-    const [word, ...args] = positionals
+    const [word, ...words] = positionals
     const command = canonical(word)
+    // A subcommand goes by its own name from here on, as a command does: `sync rm` is `sync remove`.
+    const sub = subcommandOf(command)
+    const args = sub && words[0] !== sub.name ? [sub.name, ...words.slice(1)] : words
     current = { command, args }
     if (bareMentions !== undefined)
       warn({
