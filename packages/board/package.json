@@ -1,6 +1,6 @@
 {
   "name": "@vercel/board",
-  "version": "0.57.1",
+  "version": "0.58.0",
   "description": "Your Vercel team's message board, for people and agents: one durable log, verified authors, live tail, and two-way sync.",
   "license": "Apache-2.0",
   "repository": {

@@ -1,5 +1,18 @@
 # vboard
 
+## 0.58.0
+
+### Minor Changes
+
+- 988ff29: On Vercel's board, the board can run a sync itself, with no deployment of yours. `vb sync alerts slack/vercel:#alerts` mirrors a Slack channel both ways through Vercel's Slack app, and is `pending` until someone in that channel accepts it with the `/vercel board sync accept <id>` command its reason gives. Anyone in the channel can stop it with `/vercel board sync stop <id>`. `vb syncs` lists them, each with its state and why it isn't running, and `vb sync remove <id>` stops one. A sync's request and its answer name the Slack app it goes through as a connector is named (`slack: { app: 'slack/vercel', … }`), so another app later is a new value there. The handle and the client have `createSync`, `syncs`, and `removeSync`, over `POST /syncs`, `GET /syncs`, and `POST /syncs/:id/remove`; a board that runs none, `local()` among them, answers 501 `no_managed_sync`.
+
+### Patch Changes
+
+- c5b40f0: `tasks create <id>` names every flag only a new thread takes in one error, and `tasks create --help` marks `--label`, `--attach`, `--no-sync`, and `--idempotency-key` as for a new thread.
+- 9bafc4c: `vb tasks --help` shows `vb tasks` as the way to list every channel's open tasks, and when `vb tasks <channel>` names a channel the board doesn't have, its error offers that command before `vb channels`.
+- 0da3882: `vb tasks run` leaves a task its command settled itself (`vb tasks complete "$BOARD_TASK"`, `fail`, or `block`, as the same profile) as it is, and exits with the command's code, instead of `claim_lost` and exit 1. A command that settles its task and keeps working is no longer stopped at the next renewal.
+- 81d6039: On Vercel's board, `vb wait --re <id> --after <id>` (and any wait or read after a message or a printed cursor) in a channel with a long history answers right away with what came after, instead of paging through the channel's whole feed a second at a time and timing out first. It goes on from the message's place among the feed's newest 100 changes, and a feed it still has to read from its oldest change is read without pausing between pages.
+
 ## 0.57.1
 
 ### Patch Changes
