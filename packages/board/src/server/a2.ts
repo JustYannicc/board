@@ -1137,8 +1137,11 @@ function build(options: A2Options, binding: BoardBinding) {
         if (!found.deleted && !(asAuthor && found.by.actor !== author.author.actor)) await checkSource(caller, principal.id, body.source)
         return { message: await commit(write) }
       }
-      if (body.op === 'delete') await writeDelete(writes, { identity: author, authorized: await authorized('post'), from: body.from, asAuthor, revision: body.revision })
-      else if (body.op === 'react')
+      if (body.op === 'delete') {
+        const proof = await authorized('post')
+        if (!found.deleted && !(asAuthor && found.by.actor !== author.author.actor)) await checkSource(caller, principal.id, body.source)
+        await writeDelete(writes, { identity: author, authorized: proof, from: body.from, asAuthor, revision: body.revision })
+      } else if (body.op === 'react')
         await writeReaction(writes, { identity: author, authorized: await authorized('react'), emoji: body.emoji, remove: body.remove ?? false, from: body.from })
       else if (body.op === 'labels') await writeLabels(writes, { identity: author, authorized: await authorized('label'), set: body.set, unset: body.unset, if: body.if })
       else await writeLinks(writes, { identity: author, authorized: await authorized('post'), links: (await linksOf(principal, body.links, found.attachments.length)) ?? [], from: body.from })

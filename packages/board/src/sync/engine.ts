@@ -714,7 +714,8 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
 
   /**
    * Where a platform event's writes come from, for the middleware, and how it answers
-   * there: a reply in the event's own platform thread.
+   * there: a reply in the event's own platform thread. A delete may have taken that thread with
+   * it, so an answer to one that fails is let go: a retry would only hold up the events after it.
    */
   function originOf(key: string, event: ExternalEvent): EventSource {
     const platform = platformOf(key)
@@ -722,7 +723,12 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
     return {
       via: { kind: 'sync', key, platform: platform.platform, channel: event.channel, thread },
       respond: async (text) => {
-        await platform.respond(native(thread), text)
+        try {
+          await platform.respond(native(thread), text)
+        } catch (error) {
+          if (event.kind !== 'deleted') throw error
+          console.warn(`[board] couldn't answer a delete on ${thread}:`, describe(error))
+        }
       },
     }
   }
@@ -736,7 +742,7 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
     const rootId = synced?.root
     // A2's `idempotentId`, byte for byte: logs already hold these IDs, and a retry must find its own.
     const writeId = (n: number) => derivedId('board-inbound', meta.id, String(n))
-    // board()'s middleware sees each post and edit, and what it responds to one it drops is said in the platform thread.
+    // board()'s middleware sees each post, edit, and delete, and what it responds to one it drops is said in the platform thread.
     const from = { key, channel: source.via.channel, thread: source.via.thread }
     const screened = async (answer: Protocol['syncImport']['output']) => {
       if (!answer.dropped) return answer.message
@@ -838,7 +844,7 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
         const author: ExternalAuthor = 'author' in event ? event.author : { id: `${key}:system`, handle: platform.platform, name: platform.platform, avatar: null, isBot: true }
         const origin = { thread: event.subthread ?? event.thread, message: event.message }
         if (rootId !== undefined) await setExtraLabels(author, rootId)
-        if (event.kind === 'deleted') await call('syncImport', { op: 'delete', author, from: key, origin })
+        if (event.kind === 'deleted') await screened(await call('syncImport', { op: 'delete', author, from: key, origin, source: from }))
         else if (event.kind === 'edited') {
           const stored = await messageOf(id)
           const text = clampText(withNotes(overrides.text ?? event.text, stored ? notesIn(stored.text) : []), (stored?.attachments.length ?? 0) > 0)

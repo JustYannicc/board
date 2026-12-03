@@ -3987,6 +3987,7 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
     }
     const changed = { ...base, ...(body.origin !== undefined ? { origin: body.origin } : {}), ...(body.message !== undefined ? { message: body.message } : {}) }
     if (body.op === 'edit') return { ...changed, text: await asNamed(who, body), ...(body.source ? { source: body.source } : {}), ...(body.revision !== undefined ? { revision: body.revision } : {}), ...mentioned(body) }
+    // A delete's `source` is for board()'s middleware alone: the API takes none.
     if (body.op === 'delete') return { ...changed, ...(body.revision !== undefined ? { revision: body.revision } : {}) }
     if (body.op === 'react') return { ...changed, emoji: body.emoji, ...(body.remove ? { remove: true } : {}) }
     if (body.op === 'labels')

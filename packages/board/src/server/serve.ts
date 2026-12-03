@@ -80,7 +80,7 @@ import { hostTrusted, type Board, type BoardContext } from './board.ts'
 import { derivedId, sha256 } from '../client/ids.ts'
 import { claimsOf, KNOWN_AGENTS, viaOf } from './actors.ts'
 import { actorParts, importedHandle, userIdOf } from '../contract/profiles.ts'
-import type { CallerRequest } from './auth.ts'
+import { wroteAs, type CallerRequest } from './auth.ts'
 import { avatarSvg } from './avatars.ts'
 import { badRequest, batchTooLarge, forbidden, HttpError, json, notFound, toErrorResponse } from './errors.ts'
 import { extractMentions, settleMentions, type Mentioned, type MentionedActor } from '../contract/mentions.ts'
@@ -452,7 +452,8 @@ export async function createServe(context: BoardContext): Promise<Serve> {
   const selves = new Map<string, Promise<{ principal: string; actor: Actor }>>()
   async function whoIs(caller: Caller, signal: AbortSignal): Promise<{ principal: string; actor: Actor }> {
     if ('identity' in caller) return { principal: caller.identity.principal.id, actor: caller.identity.actor }
-    const key = JSON.stringify([caller.origin.via?.kind ?? '', caller.self, caller.profile ?? null])
+    // One that names no profile is the environment's (`BOARD_PROFILE`), and `as(null)` is the principal itself.
+    const key = JSON.stringify([caller.origin.via?.kind ?? '', caller.self, caller.profile === undefined ? [] : [caller.profile]])
     let found = selves.get(key)
     if (!found) {
       selves.set(
@@ -742,7 +743,7 @@ export async function createServe(context: BoardContext): Promise<Serve> {
    * The caller's own message, still there, where it may post: what an edit of it changes. One it
    * can't read may still be its own, as board()'s own code finds it, only if it was written there
    * without reading too: one its principal wrote where it reads (a repo's workflows share one) is
-   * as missing to it as one that isn't there.
+   * as missing to it as one that isn't there. A profile's own are what it or one under it wrote (`wroteAs`).
    */
   async function ownMessage(caller: Caller, id: string, signal: AbortSignal): Promise<MessageView | null> {
     const access = accessOf(caller)
@@ -750,7 +751,8 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     const message = readable ?? (access !== null ? await lookup(OWN, id, signal) : null)
     if (!message || message.deleted || (access && !access.can('post', message.channel))) return null
     if (!readable && !message.blind) return null
-    return message.by.principal === (await whoIs(caller, signal)).principal ? message : null
+    const { principal, actor } = await whoIs(caller, signal)
+    return wroteAs({ principal: { id: principal }, actor }, message.by) ? message : null
   }
 
   /** An edit through the middleware, then `send`: only the author's own, of a message that's still there, reaches it. */
@@ -768,24 +770,37 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     return screen({ kind: 'edit', id: message.id, channel: message.channel, re: message.re, text: input.text }, actor, source, (write) => send({ ...input, text: write.text }))
   }
 
+  /** A delete through the middleware, then `send`: only the author's own, of a message that's still there, reaches it. */
+  async function screenDelete(
+    caller: Caller,
+    input: Protocol['delete']['input'],
+    signal: AbortSignal,
+    send: (input: Protocol['delete']['input']) => Promise<Protocol['delete']['output']>,
+  ): Promise<Protocol['delete']['output']> {
+    const source = sourceOf(caller)
+    if (middleware.length === 0 || source === null) return send(input)
+    const message = await ownMessage(caller, input.id, signal)
+    if (!message) return send(input)
+    const { actor } = await whoIs(caller, signal)
+    return screen({ kind: 'delete', id: message.id, channel: message.channel, re: message.re, text: '' }, actor, source, () => send(input))
+  }
+
   /**
    * Where an import came from, as the middleware is told: the platform event sync says it's from,
-   * or what its entry and origin say. Null when it names an entry its caller doesn't sync, which
-   * the backend refuses.
+   * or what its entry and origin say. Null when a request names an entry its caller doesn't sync,
+   * which the backend refuses. The board's own code is taken at its word: not every backend checks it,
+   * so one left out here could land unseen.
    */
   async function importSource(
     caller: Caller,
-    body: Extract<Protocol['syncImport']['input'], { op: 'post' | 'edit' }>,
+    body: Extract<Protocol['syncImport']['input'], { op: 'post' | 'edit' | 'delete' }>,
     found: MessageView | null,
     signal: AbortSignal,
   ): Promise<Extract<WriteSource, { kind: 'sync' }> | null> {
     const key = body.source?.key ?? body.from
-    if (body.source) {
-      const known =
-        'identity' in caller
-          ? (await backend.watchers(caller, {}, signal)).watchers.some((registration) => registration.owner === caller.identity.principal.id && registration.sync.some((entry) => entry.key === key))
-          : entries[body.source.key] !== undefined
-      if (!known) return null
+    if (body.source && 'identity' in caller) {
+      const { watchers } = await backend.watchers(caller, {}, signal)
+      if (!watchers.some((registration) => registration.owner === caller.identity.principal.id && registration.sync.some((entry) => entry.key === key))) return null
     }
     const origin = (body.op === 'post' ? body.origin : null) ?? found?.origin ?? null
     return {
@@ -798,7 +813,7 @@ export async function createServe(context: BoardContext): Promise<Serve> {
   }
 
   /** The board message an import changes: the one it names, or the one its platform IDs are on the board as. */
-  async function importTarget(caller: Caller, body: Extract<Protocol['syncImport']['input'], { op: 'edit' }>, signal: AbortSignal): Promise<MessageView | null> {
+  async function importTarget(caller: Caller, body: Extract<Protocol['syncImport']['input'], { op: 'edit' | 'delete' }>, signal: AbortSignal): Promise<MessageView | null> {
     let id = body.message ?? null
     if (body.origin !== undefined) {
       const { thread, message } = await backend.syncFind(caller, { thread: body.origin.thread, ...(body.origin.message !== undefined ? { message: body.origin.message } : {}) }, signal)
@@ -820,7 +835,7 @@ export async function createServe(context: BoardContext): Promise<Serve> {
   }
 
   /**
-   * An import, through the middleware when it's a post or an edit that would land: what the
+   * An import, through the middleware when it's a post, an edit, or a delete that would land: what the
    * middleware passed on, or what it responded when it dropped it, for sync to tell the author on
    * the platform. A retry of one that landed stands.
    */
@@ -836,7 +851,7 @@ export async function createServe(context: BoardContext): Promise<Serve> {
       if (written !== null && (patched.op === 'post' || patched.op === 'edit') && patched.text !== written) await checkBlocks(patched.text)
       return backend.syncImport(caller, introducing(patched), signal)
     }
-    if (middleware.length === 0 || caller.origin.via?.kind === 'middleware' || (body.op !== 'post' && body.op !== 'edit')) return send(body)
+    if (middleware.length === 0 || caller.origin.via?.kind === 'middleware' || (body.op !== 'post' && body.op !== 'edit' && body.op !== 'delete')) return send(body)
     const access = accessOf(caller)
     // One that can't import goes as it came, for the backend to say why: no sync, or narrowed with x-board-can.
     if (access && (!access.anywhere('sync') || narrowed(caller))) return send(body)
@@ -872,12 +887,13 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     if ((body.origin === undefined) === (body.message === undefined)) return send(body)
     const found = await importTarget(caller, body, signal)
     const author = externalActor(body.author, await whoIs(caller, signal))
-    // Only an edit that would land reaches the middleware: the author's own, when it's named by board ID. A
+    // Only an edit or a delete that would land reaches the middleware: the author's own, when it's named by board ID. A
     // backend that names imports by the platform user alone (Vercel's, before profiles) stored them so.
     const own = found !== null && (found.by.actor === author.id || found.by.actor === body.author.id)
     if (!found || found.deleted || (access && !access.can('sync', found.channel)) || (body.message !== undefined && !own)) return send(body)
     const source = await importSource(caller, body, found, signal)
     if (!source) return send(body)
+    if (body.op === 'delete') return dropped(async () => screen({ kind: 'delete', id: found.id, channel: found.channel, re: found.re, text: '' }, author, source, async () => send(body)))
     return dropped(async () =>
       screen({ kind: 'edit', id: found.id, channel: found.channel, re: found.re, text: body.text }, author, source, async (write) => send({ ...body, text: write.text })),
     )
@@ -939,7 +955,7 @@ export async function createServe(context: BoardContext): Promise<Serve> {
       }
       case 'delete': {
         const { id, revision } = input as Protocol['delete']['input']
-        return change({ op: 'delete', author, from: null, message: id, ...(revision !== undefined ? { revision } : {}) })
+        return change({ op: 'delete', author, from: null, message: id, source, ...(revision !== undefined ? { revision } : {}) })
       }
       case 'react': {
         const { id, emoji, remove } = input as Protocol['react']['input']
@@ -1069,6 +1085,8 @@ export async function createServe(context: BoardContext): Promise<Serve> {
           return settling(caller, patched.text, thread, signal, (text) => backend.edit(caller, { ...patched, text }, signal))
         })
       }
+      case 'delete':
+        return screenDelete(caller, input as Protocol['delete']['input'], signal, (screened) => backend.delete(caller, screened, signal))
       case 'syncImport':
         return syncImport(caller, input as Protocol['syncImport']['input'], signal)
       case 'schedule': {

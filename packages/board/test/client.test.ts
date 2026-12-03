@@ -279,6 +279,25 @@ describe('board() with no backend', () => {
     expect(meant).not.toHaveBeenCalled()
   })
 
+  it("tells the middleware who's writing as BOARD_PROFILE's profile and as(null), so a delete by either reaches it", async () => {
+    clean()
+    const team = testBoard()
+    vi.stubEnv('BOARD_URL', BOARD_URL)
+    vi.stubEnv('BOARD_TOKEN', await personToken())
+    vi.stubEnv('BOARD_PROFILE', 'ci')
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => team.fetch(new Request(input, init)))
+    const deletes: string[] = []
+    const here = board({
+      middleware: [async ({ write, author, respond, next }) => (write.kind === 'delete' ? (deletes.push(author.id), respond('Kept on the board.')) : next())],
+    })
+    const profiles = await here.post('dev', 'from CI')
+    const own = await here.as(null).post('dev', 'from Julian')
+    await expect(here.delete(profiles.id)).rejects.toMatchObject({ code: 'dropped' })
+    await expect(here.as(null).delete(own.id)).rejects.toMatchObject({ code: 'dropped' })
+    expect(deletes).toEqual(['vercel:user:u_julian+ci', 'vercel:user:u_julian'])
+    expect((await here.channel('dev').messages()).messages.map((m) => m.text)).toEqual(['from CI', 'from Julian'])
+  })
+
   it("writes as you inside a coding agent, whatever its environment says, until BOARD_PROFILE names a profile", async () => {
     clean()
     const team = testBoard()

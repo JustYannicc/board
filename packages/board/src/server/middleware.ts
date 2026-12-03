@@ -17,12 +17,16 @@ export type WriteSource =
   /** A scheduled message's send. */
   | { kind: 'schedule'; id: number }
 
-/** The message a write would put on the board. `re` is its thread's root, and IDs are as clients see them. */
+/**
+ * The message a write would put on the board. `re` is its thread's root, and IDs are as clients see
+ * them. A delete leaves the message with no text, as a deleted message reads.
+ */
 export type Write =
   | { kind: 'post'; channel: string; re: string | null; text: string; labels: Labels; attachments: readonly Attachment[] }
   | { kind: 'edit'; id: string; channel: string; re: string | null; text: string }
+  | { kind: 'delete'; id: string; channel: string; re: string | null; text: '' }
 
-/** What `next` may change before the write lands. Labels apply to posts only. */
+/** What `next` may change before the write lands. Labels apply to posts only, and a delete takes neither. */
 export type WritePatch = { text?: string; labels?: Labels }
 
 export type MiddlewareContext = {
@@ -74,7 +78,7 @@ export async function runMiddleware<W extends Write, T>(
   const step = async (i: number, write: W): Promise<void> => {
     if (i === middleware.length) {
       // Emptied on the way, like a redaction that left nothing: there's nothing to post.
-      if (write.text.trim() === '' && (write.kind === 'edit' || write.attachments.length === 0)) return
+      if (write.kind !== 'delete' && write.text.trim() === '' && (write.kind === 'edit' || write.attachments.length === 0)) return
       committed = { value: await commit(write) }
       return
     }
@@ -92,7 +96,7 @@ export async function runMiddleware<W extends Write, T>(
         const { text, labels } = Patch.parse(patch)
         next = step(i + 1, {
           ...write,
-          ...(text !== undefined ? { text } : {}),
+          ...(text !== undefined && write.kind !== 'delete' ? { text } : {}),
           ...(write.kind === 'post' && labels ? { labels: { ...write.labels, ...labels } } : {}),
         })
         return next

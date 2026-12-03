@@ -749,7 +749,7 @@ export const SyncImportBody = z.discriminatedUnion('op', [
   }),
   /** `revision`, as an edit's or a delete's: only if the message is still at it. */
   z.object({ op: z.literal('edit'), ...Imported, ...Changed, text: MessageText, source: ImportSource.optional(), revision: Revision.optional(), mentioned: Mentioned }),
-  z.object({ op: z.literal('delete'), ...Imported, ...Changed, revision: Revision.optional() }),
+  z.object({ op: z.literal('delete'), ...Imported, ...Changed, source: ImportSource.optional(), revision: Revision.optional() }),
   z.object({ op: z.literal('react'), ...Imported, ...Changed, emoji: Emoji, remove: z.boolean().optional() }),
   z.object({
     op: z.literal('labels'),

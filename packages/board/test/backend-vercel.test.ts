@@ -4659,6 +4659,35 @@ describe('vercel()', () => {
     expect((await pong.thread(id)).message.text).toBe('EDITED')
   })
 
+  it("runs board()'s middleware on its own code's delete, and keeps the message it drops", async () => {
+    const api = fakeMessageboard()
+    const pong = pongBoard(api, [async ({ write, respond, next }) => (write.kind === 'delete' && write.channel === 'record' ? respond('Kept on the board.') : next())])
+    const kept = await pong.post('record', { text: 'a1b2c3 is live' })
+    const gone = await pong.post('dev', { text: 'typo' })
+    await expect(pong.delete(kept.id)).rejects.toMatchObject({ status: 422, code: 'dropped' })
+    await pong.delete(gone.id)
+    expect((await pong.thread(kept.id)).message).toMatchObject({ text: 'a1b2c3 is live', deleted: false })
+    expect((await pong.thread(gone.id)).message.deleted).toBe(true)
+  })
+
+  it("runs board()'s middleware on its own code's imports, whatever entry they say they came through", async () => {
+    const api = fakeMessageboard()
+    const seen: unknown[] = []
+    const pong = pongBoard(api, [async ({ write, source, respond, next }) => (seen.push([write.kind, source]), write.kind === 'delete' ? respond('Kept on the board.') : next())])
+    await pong.register({ url: null, watch: {}, sync: [{ key: 'slack', platform: 'slack' }] })
+    const ada = { id: 'slack:user:U_ADA', handle: 'ada', name: 'Ada', avatar: null, isBot: false }
+    const origin = { thread: 'slack:C1:1', subthread: null, message: '1', context: null }
+    // `slack` is what it registered, and `typo` nothing it has. Neither is in its `sync`.
+    const from = (key: string) => ({ key, channel: 'slack:C1', thread: 'slack:C1:1' })
+    const { message } = await pong.syncImport({ op: 'post', author: ada, from: 'slack', channel: 'general', text: 'from slack', origin, source: from('typo') })
+    expect(seen).toEqual([['post', { kind: 'sync', platform: 'slack', ...from('typo') }]])
+    for (const source of [from('slack'), from('typo')]) {
+      expect(await pong.syncImport({ op: 'delete', author: ada, from: 'slack', origin: { thread: 'slack:C1:1', message: '1' }, source })).toEqual({ message: null, dropped: ['Kept on the board.'] })
+      expect(seen.at(-1)).toEqual(['delete', { kind: 'sync', platform: 'slack', ...source }])
+    }
+    expect((await pong.thread(message!)).message).toMatchObject({ text: 'from slack', deleted: false })
+  })
+
   it("screens a sync's edit by board ID of its user's own message, from an API that names imports by the platform user alone", async () => {
     const api = fakeMessageboard({ externalImports: true })
     const screened: string[] = []

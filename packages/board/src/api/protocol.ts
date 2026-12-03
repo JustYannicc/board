@@ -254,8 +254,8 @@ export type Protocol = {
   // Sync's records, which sync in board() keeps through these wherever the board lives. Each needs `sync`.
   /**
    * A platform's write as its platform author, idempotent per platform event. `dropped`: the
-   * middleware kept a post or an edit off the board, and what it responded, for sync to tell the
-   * author on the platform.
+   * middleware kept a post, an edit, or a delete off the board, and what it responded, for sync to
+   * tell the author on the platform.
    */
   syncImport: { input: Input<typeof SyncImportBody>; output: { message: string | null; dropped?: string[] } }
   /** A delivery, its files, a failure, or a thread's new target. `attached` is false for a target the thread had. */
