@@ -95,6 +95,10 @@ describe('vb tasks', () => {
     expect(refused).toMatchObject({ code: 2, stdout: '' })
     expect(refused.stderr).toBe(`error: #${issue} becomes a task as it is: text is for a new thread.\n\n  Make it a task as it is:\n    vb tasks create ${issue}\n`)
     expect((await vb(['tasks', 'create', issue, '--label', 'step=fix'])).code).toBe(2)
+    // Every flag only a new thread takes, named at once, so one retry is enough.
+    expect((await vb(['tasks', 'create', issue, '--no-sync', '--idempotency-key', 'k1'])).stderr).toMatch(new RegExp(`^error: #${issue} becomes a task as it is: --no-sync and --idempotency-key are for a new thread\\.\n`))
+    expect((await vb(['tasks', 'create', issue, 'mine now', '--label', 'step=fix', '--no-sync'])).stderr).toMatch(new RegExp(`^error: #${issue} becomes a task as it is: text, --label and --no-sync are for a new thread\\.\n`))
+    expect(await ok(['tasks', 'create', '--help'])).toMatch(/--no-sync +for a new thread, not one that is there/)
 
     // --for is one of your own profiles, and --needs the tasks it waits for.
     const waiting = JSON.parse(await ok(['tasks', 'create', 'made', 'review it', '--needs', `#${issue}`, '--for', 'Reviewer', '--json'])) as { task: MessageView; outcome: string }

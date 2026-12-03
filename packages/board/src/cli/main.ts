@@ -2716,9 +2716,12 @@ async function tasks(args: string[]): Promise<number> {
     let made: Awaited<ReturnType<Board['tasks']['create']>>
     if (isMessageRef(target)) {
       // A thread that's there becomes a task as it is: what it says and wears are its author's.
-      const own = body !== undefined ? 'text' : (['label', 'attach', 'no-sync', 'idempotency-key'] as const).find((name) => flags[name] !== undefined && flags[name] !== false)
-      if (own !== undefined)
-        throw usage(`${ref(target)} becomes a task as it is: ${own === 'text' ? 'text' : `--${own}`} is for a new thread.`, {
+      const own = [
+        ...(body !== undefined ? ['text'] : []),
+        ...(['label', 'attach', 'no-sync', 'idempotency-key'] as const).filter((name) => flags[name] !== undefined && flags[name] !== false).map((name) => `--${name}`),
+      ]
+      if (own.length > 0)
+        throw usage(`${ref(target)} becomes a task as it is: ${own.length === 1 ? own[0] : `${own.slice(0, -1).join(', ')} and ${own.at(-1)}`} ${own.length === 1 ? 'is' : 'are'} for a new thread.`, {
           next: [{ instruction: 'Make it a task as it is', argv: [...cli(), 'tasks', 'create', messageId(target)] }],
         })
       made = await board.tasks.create({ re: messageId(target) }, about)
