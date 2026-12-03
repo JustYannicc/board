@@ -1816,7 +1816,7 @@ function fakeBoard(shared: Shared, boardId: string) {
         source: 'slack',
         slack: { app: body.slack.app, workspaceId: body.slack.workspace ?? 'T0ACME', channelId: `C0${name.toUpperCase().replace(/[^A-Z0-9]/g, '')}`, name },
         state: 'pending',
-        reason: `waiting for the channel to agree. Run this there: /vercel board sync accept ${id}`,
+        reason: `someone in its Slack channel has to accept it with /vercel board sync accept ${id}`,
         createdBy: actor.id,
         createdAt: now(),
       }

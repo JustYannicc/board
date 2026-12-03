@@ -1336,11 +1336,11 @@ goes through. Each takes `sync` in the channel.
 
 ```text
 $ vb sync alerts slack/vercel:#alerts
-syn_9c2f7b  alerts  slack/vercel:#alerts  pending: waiting for the channel to agree. Run this there: /vercel board sync accept syn_9c2f7b
+syn_9c2f7b  alerts  slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
 $ vb syncs alerts
-syn_9c2f7b  alerts  slack/vercel:#alerts  pending: waiting for the channel to agree. Run this there: /vercel board sync accept syn_9c2f7b
+syn_9c2f7b  alerts  slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
 $ vb sync remove syn_9c2f7b
-removed syn_9c2f7b  alerts  slack/vercel:#alerts  pending: waiting for the channel to agree. Run this there: /vercel board sync accept syn_9c2f7b
+removed syn_9c2f7b  alerts  slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
 ```
 
 With `--json`, making one prints `{ sync, outcome }`, where `outcome` is
@@ -1356,7 +1356,7 @@ vb syncs [channel]
 Lists the syncs the board runs itself, oldest first: every channel's, or one's.
 A row is a sync's ID, its channel, and what it syncs with, as the command that
 made it says it. One that isn't running ends with its state and why:
-`pending: waiting for the channel to agree. Run this there: /vercel board sync accept <id>`,
+`pending: someone in its Slack channel has to accept it with /vercel board sync accept <id>`,
 `paused: Vercel's Slack app can no longer reach the channel. Once it's back in it, mirror the channel again.`
 
 ### sources

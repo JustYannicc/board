@@ -45,7 +45,7 @@ prints the command to paste into the channel:
 
 ```text
 $ vb sync alerts slack/vercel:#alerts
-syn_9c2f7b  alerts  slack/vercel:#alerts  pending: waiting for the channel to agree. Run this there: /vercel board sync accept syn_9c2f7b
+syn_9c2f7b  alerts  slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
 ```
 
 Running that command in Slack starts nothing yet. It shows whoever ran it,
@@ -84,7 +84,7 @@ channel's. One that isn't running says so, and why:
 ```text
 $ vb syncs
 syn_4f9a2c  support  slack/vercel:#support
-syn_9c2f7b  alerts   slack/vercel:#alerts  pending: waiting for the channel to agree. Run this there: /vercel board sync accept syn_9c2f7b
+syn_9c2f7b  alerts   slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
 syn_1b77e0  ops      slack/vercel:#ops  paused: Vercel's Slack app can no longer reach the channel. Once it's back in it, mirror the channel again.
 ```
 

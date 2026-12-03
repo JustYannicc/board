@@ -372,7 +372,7 @@ describe('the embedded CLI', () => {
       expect(typo.stderr).toContain("Couldn't find channel alrets. Did you mean alerts?")
       expect(api.requests.filter((request) => request.startsWith('POST ') && request.includes('/syncs'))).toEqual([])
       const asked = await run('sync', 'alerts', 'slack/vercel:#alerts', '--workspace', 'acme-corp')
-      const [, id] = /^(syn_\w+)  alerts  slack\/vercel:#alerts  pending: waiting for the channel to agree\. Run this there: \/vercel board sync accept \1\n$/.exec(asked.stdout) ?? []
+      const [, id] = /^(syn_\w+)  alerts  slack\/vercel:#alerts  pending: someone in its Slack channel has to accept it with \/vercel board sync accept \1\n$/.exec(asked.stdout) ?? []
       expect([asked.code, asked.stderr, typeof id]).toEqual([0, '', 'string'])
       expect(api.managedSyncs.get(id!)?.slack?.workspaceId).toBe('acme-corp')
       expect(JSON.parse((await run('sync', 'alerts', 'slack/vercel:#alerts', '--json')).stdout)).toMatchObject({ outcome: 'pending', sync: { state: 'pending' } })
@@ -414,11 +414,11 @@ describe('the embedded CLI', () => {
       const run = (...argv: string[]) => capture(() => app.run([...argv, '--scope', 'acme']))
       for (const channel of ['alerts', 'ops/alerts']) expect((await run('channels', 'create', channel)).code).toBe(0)
       const made = await run('sync', 'alerts', 'slack/vercel:#alerts')
-      const [, id] = /^(syn_\w+)  alerts  slack\/vercel:#alerts  pending: waiting for the channel to agree\. Run this there: \/vercel board sync accept \1\n$/.exec(made.stdout) ?? []
+      const [, id] = /^(syn_\w+)  alerts  slack\/vercel:#alerts  pending: someone in its Slack channel has to accept it with \/vercel board sync accept \1\n$/.exec(made.stdout) ?? []
       expect([made.code, made.stderr, typeof id]).toEqual([0, '', 'string'])
       const [, other] = /^(syn_\w+)  ops\/alerts  /.exec((await run('sync', 'ops/alerts', 'slack/vercel:#ops-alerts')).stdout) ?? []
       expect(typeof other).toBe('string')
-      const row = `${id}  alerts  slack/vercel:#alerts  pending: waiting for the channel to agree. Run this there: /vercel board sync accept ${id}\n`
+      const row = `${id}  alerts  slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept ${id}\n`
       // A channel's own, and the whole board's.
       expect((await run('syncs', 'alerts')).stdout).toBe(row)
       expect((await run('syncs')).stdout.split('\n').map((line) => line.split('  ')[1])).toEqual(['alerts', 'ops/alerts', undefined])
