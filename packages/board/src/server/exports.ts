@@ -1,9 +1,22 @@
 // What `@vercel/board` exports beside board(), the same in every build.
+import type { VercelBoardListed } from './backend-vercel.ts'
 export type { AsOptions, Board, BoardOptions } from './board.ts'
 export type { Backend, BackendRoute, BoardBinding, Caller, Identity, InboxDelivery, ProtocolMethods, SelfCaller, Subscription, VerifiedCaller } from './backend.ts'
 export type { CallerRequest, Claims } from './auth.ts'
 export type { Method, Protocol } from '../api/protocol.ts'
 export { HttpError } from './errors.ts'
+export type { VercelBoardListed as ListedBoard } from './backend-vercel.ts'
+/** What `listBoards()` takes: whose boards, and in tests or outside Node, how requests reach Vercel's API. */
+export type ListBoardsOptions = {
+  /** The team: its ID (`team_…`) or its slug. By default the one the environment finds: in Node, the deployment's, `VERCEL_ORG_ID`, or the linked project's. */
+  team?: string
+  /** Vercel's API, `https://api.vercel.com` by default. */
+  api?: string
+  /** How requests reach the API, with credentials it takes. In Node, by default, the ones `board()` finds. */
+  fetch?: typeof fetch
+}
+/** The team's boards you may use, and the ID of its default board when you may use it, else null. */
+export type ListedBoards = { boards: VercelBoardListed[]; defaultBoardId: string | null }
 export type { Watcher, WatcherContext } from './watcher.ts'
 export type { SandboxMatch, SandboxMatcher, SandboxPolicy, SandboxPolicyOptions, SandboxRule } from './sandbox.ts'
 export {

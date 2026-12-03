@@ -180,6 +180,17 @@ export const acmeGeneral = board({ team: 'acme' })
   someone who manages the board grants it. The team's default board says the
   same.
 
+To pick one at runtime, `listBoards()` lists the team's boards you may use,
+each by its `id` and the `name` `board()` takes, with the ID of the default
+board, as `vb list` does:
+
+```ts
+import { board, listBoards } from '@vercel/board'
+
+const { boards } = await listBoards({ team: 'acme' })
+const incidents = board({ team: 'acme', name: boards.find((b) => b.name === 'incidents')!.name, ensure: false })
+```
+
 The backend reads them once, when `board()` binds it: `binding.name`, null for
 the team's default board, `binding.team`, null for the environment's team, and
 `binding.ensure`. `board({ ensure: true })` without a `name` throws. With
