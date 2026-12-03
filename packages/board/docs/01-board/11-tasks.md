@@ -183,6 +183,10 @@ ready one, with `--label`, `--from`, and `--wait` as `claim` takes them.
 - **It renews the claim while the command runs,** at a third of the lease.
 - **Ctrl-C releases the task** and exits 130. A supervisor's SIGTERM
   releases it too, and exits 143.
+- **The command can settle the task itself,** with `vb tasks complete
+  "$BOARD_TASK"`, `fail`, or `block`, as the same profile. `run` leaves the
+  task as the command left it, keeps the command running, and exits with its
+  code.
 - **A lost claim stops the command.** When a renewal fails with `claim_lost`,
   `run` stops the command and exits 1.
 - **A command that can't start** releases the task, and `run` exits 1.

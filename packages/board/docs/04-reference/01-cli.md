@@ -1196,7 +1196,8 @@ $ vb tasks work/ --state all --limit 2
 - **`run`** gives the command the task's ID in `BOARD_TASK`, renews the claim
   at a third of its lease, and exits with the command's code. Exit 0 completes
   the task with `--result`; any other fails it with `exited <code>`, or
-  `killed by <signal>`. Ctrl-C releases the task and exits 130. A renewal that
+  `killed by <signal>`. A command that completes, fails, or blocks the task
+  itself leaves it as it is. Ctrl-C releases the task and exits 130. A renewal that
   fails with `claim_lost` stops the command, and `run` exits 1.
 - **The CLI keeps your claim** in `~/.config/board/claims/` (under
   `XDG_CONFIG_HOME` when it's set): one file per board, task, and profile,

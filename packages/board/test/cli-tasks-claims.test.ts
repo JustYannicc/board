@@ -2,7 +2,7 @@ import { cp, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { MessageView } from '../src/api/routes.ts'
-import { env, tmp, url, useBoard, vb } from './cli-harness.ts'
+import { CLI, env, tmp, url, useBoard, vb } from './cli-harness.ts'
 import { asProfile, bo, claimOn, claimsDir, create, deployment, events, failure, ok, start, state, task, until } from './cli-tasks-harness.ts'
 
 useBoard()
@@ -303,6 +303,57 @@ describe('vb tasks run', () => {
     // A task someone holds isn't run: the command never starts.
     await ok(['tasks', 'claim', unrun], await bo())
     expect(await vb(['tasks', 'run', unrun, ...node('console.log("ran anyway")')])).toMatchObject({ code: 1, stdout: '', stderr: expect.stringMatching(new RegExp(`^error: Can't claim task #${unrun}\\. Someone holds it\\.`)) })
+  }, 60_000)
+
+  it("leaves a task the command settled itself as it is, and exits with the command's code", async () => {
+    const mine = asProfile('worker')
+    /** A command that runs `vb tasks <args> $BOARD_TASK …` as this profile, then exits `code`. */
+    const settles = (args: string, code: number) =>
+      node(
+        `const { spawnSync } = require('node:child_process'); const [verb, ...rest] = ${JSON.stringify(args.split(' '))};` +
+          ` const r = spawnSync(process.execPath, [${JSON.stringify(CLI)}, 'tasks', verb, process.env.BOARD_TASK, ...rest], { stdio: 'inherit' }); if (r.status !== 0) process.exit(9); process.exit(${code})`,
+      )
+
+    const done = await create('settles', 'completes itself')
+    expect(await vb(['tasks', 'run', done, '--result', 'outer', ...settles('complete inner', 0)], mine)).toEqual({ code: 0, stdout: `completed ${done}\ncompleted ${done}\n`, stderr: '' })
+    expect((await task(done)).task).toMatchObject({ state: 'completed', result: 'inner' })
+    expect(await claimOn(done)).toEqual([])
+
+    const blocked = await create('settles', 'blocks itself')
+    expect(await vb(['tasks', 'run', blocked, ...settles('block needs-a-human', 0)], mine)).toEqual({ code: 0, stdout: `blocked ${blocked}\nblocked ${blocked}\n`, stderr: '' })
+    expect((await task(blocked)).task).toMatchObject({ state: 'blocked' })
+    expect(await claimOn(blocked)).toEqual([])
+
+    // A command that settles the task and then exits non-zero still exits with its own code, and the task stays as it left it.
+    const failed = await create('settles', 'fails itself, then exits 4')
+    const ran = await vb(['tasks', 'run', failed, '--json', ...settles('fail broke', 4)], mine)
+    expect(ran.code).toBe(4)
+    expect(JSON.parse(ran.stdout)).toMatchObject({ outcome: 'failed', code: 4, task: { task: { state: 'failed', reason: 'broke' } } })
+  }, 60_000)
+
+  it.concurrent('keeps running a command that completed its task and goes on past a renewal', async () => {
+    const id = await create('settles-early', 'completes itself, then wraps up')
+    const script =
+      `const { spawnSync } = require('node:child_process');` +
+      ` spawnSync(process.execPath, [${JSON.stringify(CLI)}, 'tasks', 'complete', process.env.BOARD_TASK, 'early'], { stdio: 'inherit' });` +
+      ` setTimeout(() => console.log('wrapped up'), 12_000)`
+    const ran = await vb(['tasks', 'run', id, '--lease', '30s', ...node(script)], asProfile('early'))
+    expect(ran).toEqual({ code: 0, stdout: `completed ${id}\nwrapped up\ncompleted ${id}\n`, stderr: '' })
+    expect((await task(id)).task).toMatchObject({ state: 'completed', result: 'early' })
+  }, 60_000)
+
+  it.concurrent('exits 143 and leaves a task the command completed itself when SIGTERM stops it', async () => {
+    const id = await create('settles-early', 'completes itself, then gets stopped')
+    const script =
+      `const { spawnSync } = require('node:child_process');` +
+      ` spawnSync(process.execPath, [${JSON.stringify(CLI)}, 'tasks', 'complete', process.env.BOARD_TASK, 'early'], { stdio: 'inherit' });` +
+      ` console.log('settled'); setTimeout(() => {}, 60_000)`
+    const running = start(['tasks', 'run', id, '--lease', '30s', ...node(script)], asProfile('stopped'))
+    await until(() => running.printed.stdout.includes('settled'), 'the command to settle its task')
+    running.child.kill('SIGTERM')
+    expect(await running.exited).toBe(143)
+    expect(running.printed).toEqual({ stdout: `completed ${id}\nsettled\n`, stderr: '' })
+    expect((await task(id)).task).toMatchObject({ state: 'completed', result: 'early' })
   }, 60_000)
 
   it('releases the task and exits 130 when Ctrl-C stops it', async () => {

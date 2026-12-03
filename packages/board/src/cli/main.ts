@@ -2548,6 +2548,18 @@ async function heldBy(board: Board, claims: Claims, id: string) {
   throw new Failed({ class: 'conflict', reason: 'claim_not_held', message: none, next: [claim] })
 }
 
+/**
+ * Task `id` as it is, when the claim of `epoch` settled it: completed, failed, or blocked, with no
+ * claim since. Only that claim's holder gets a task there while `tasks run` keeps the claim
+ * renewed, and `tasks run`'s command holds it too. Otherwise null: the claim was lost.
+ */
+async function settledBy(board: Board, id: string, epoch: number): Promise<MessageView | null> {
+  const { message } = await board.thread(id).catch(() => ({ message: null }))
+  const task = message?.task
+  if (!task || task.epoch !== epoch || !['completed', 'failed', 'blocked'].includes(task.state)) return null
+  return message
+}
+
 /** A write a claim makes. One the board answers `claim_lost` is over: the CLI forgets it, and the failure says how to claim again. */
 async function withClaim<T>(claims: Claims, id: string, write: () => Promise<T>): Promise<T> {
   try {
@@ -2778,6 +2790,8 @@ async function tasks(args: string[]): Promise<number> {
     const id = claim.task.id
     runTask = id
     const lease = seconds('lease')
+    // The command may settle the task itself, with this claim (`vb tasks complete "$BOARD_TASK"`): that's its work done, not a lost claim.
+    let settled: MessageView | null = null
     const ran = await runCommand(command, {
       env: { ...process.env, BOARD_TASK: id },
       // With --json this run's stdout is one document: what the command prints goes to stderr.
@@ -2785,13 +2799,16 @@ async function tasks(args: string[]): Promise<number> {
       // A third of the lease the board gave, so two renewals can fail before it runs out.
       every: (Date.parse(claim.until) - Date.now()) / 3,
       async renew() {
+        if (settled) return true
         try {
           const renewed = await claim.renew(lease)
           await claims.put(id, { epoch: renewed.epoch, token: renewed.token, until: renewed.until })
           return true
         } catch (error) {
           // Lost, the command works a task that's someone else's now: it stops. Anything else is tried again at the next turn.
-          return !(error instanceof BoardError && error.code === 'claim_lost')
+          if (!(error instanceof BoardError && error.code === 'claim_lost')) return true
+          settled = await settledBy(board, id, claim.epoch)
+          return settled !== null
         }
       },
     })
@@ -2811,16 +2828,37 @@ async function tasks(args: string[]): Promise<number> {
       throw new Failed({ class: 'not_found', reason: 'command_not_found', message: `Couldn't run ${command[0]}. ${sentence(ran.why)}`, details: [`Task ${ref(id)} was released.`] })
     }
     if (ran.how === 'interrupted') {
-      await withClaim(claims, id, () => claim.release())
+      // A task the command settled itself before the signal stays as it left it.
+      if (!settled) {
+        try {
+          await withClaim(claims, id, () => claim.release())
+        } catch (error) {
+          if (!(error instanceof BoardError && error.code === 'claim_lost') || !(await settledBy(board, id, claim.epoch))) throw error
+        }
+      }
       await claims.drop(id)
       // 130 for Ctrl-C, 143 for a supervisor's SIGTERM: what the signal would have said had it ended this process.
       return ran.code
     }
-    const settled = ran.code === 0
-      ? await withClaim(claims, id, () => claim.complete(flags.result))
-      : await withClaim(claims, id, () => claim.fail(ran.signal ? `killed by ${ran.signal}` : `exited ${ran.code}`))
+    const more = ran.code === 0 ? {} : { code: ran.code }
+    if (!settled) {
+      try {
+        const done = ran.code === 0
+          ? await withClaim(claims, id, () => claim.complete(flags.result))
+          : await withClaim(claims, id, () => claim.fail(ran.signal ? `killed by ${ran.signal}` : `exited ${ran.code}`))
+        await claims.drop(id)
+        printTask(done, ran.code === 0 ? 'completed' : 'failed', more)
+        return ran.code
+      } catch (error) {
+        if (!(error instanceof BoardError && error.code === 'claim_lost')) throw error
+        settled = await settledBy(board, id, claim.epoch)
+        if (!settled) throw error
+      }
+    }
+    // Settled by the command itself: left as it is, and the command's code says how the command went.
+    const task = (await settledBy(board, id, claim.epoch)) ?? settled
     await claims.drop(id)
-    printTask(settled, ran.code === 0 ? 'completed' : 'failed', ran.code === 0 ? {} : { code: ran.code })
+    printTask(task, task.task!.state, more)
     return ran.code
   }
 

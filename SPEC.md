@@ -3793,7 +3793,9 @@ that task, a `claim --ready` that found nothing ready there, or a list.
   Ctrl-C (exit 130) or a supervisor's SIGTERM (143), and otherwise exits
   with the command's code. The command gets
   `BOARD_TASK=<id>`, so `vb reply "$BOARD_TASK" "…"` works inside it. It
-  renews at a third of the lease the board gave. A renewal that answers
+  renews at a third of the lease the board gave. A command that completes,
+  fails, or blocks the task itself, with the same claim, leaves it as it is:
+  `run` exits with the command's code. A renewal that answers
   `claim_lost` stops the command, and `run` exits 1 saying so. A command that
   can't start releases the task. `vb()` doesn't have `run`: it runs a command
   on the CLI's machine.
