@@ -211,6 +211,19 @@ describe('cli', () => {
     }
   }, 30_000)
 
+  it('says to check network access when a board never answers', async () => {
+    const gone = await serve(async () => new Response(null, { status: 204 }))
+    await gone.close()
+    const at = `${gone.origin}/api/board`
+    const json = await vb(['read', 'dev', '--json'], { BOARD_URL: at, BOARD_TOKEN: await personToken('u_julian', at) })
+    expect(json).toMatchObject({ code: 1, stdout: '' })
+    expect(failure(json)).toMatchObject({
+      reason: 'network_error',
+      message: "Couldn't reach the board.",
+      hint: 'Check that this machine can reach it (a sandbox may block network access), then run it again',
+    })
+  })
+
   it('says a board that redirects to another origin moved there, instead of looking for its bypass', async () => {
     const wall = await serve(async () => new Response(null, { status: 302, headers: { location: 'https://vercel.com/sso-api?url=x' } }))
     // vboard.dev answers with www.vboard.dev: none of a request's credentials follow it there.

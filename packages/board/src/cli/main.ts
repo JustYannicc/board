@@ -1166,7 +1166,11 @@ function failureOf(error: unknown): Failure {
       { instruction: wait !== undefined ? `Wait ${waitFor(wait)}, then run it again` : 'Wait a minute, then run it again' },
     ])
   if (status === 501) return theirs('platform', specific('not_supported'), `Can't ${doing()}. This board doesn't support it.`, unsupportedRecoveries())
-  if (code === 'unreachable') return theirs('network', 'network_error', "Couldn't reach the board.")
+  // No answer at all: as often a sandbox without network access as a board that's down, and nothing here tells them apart.
+  if (code === 'unreachable')
+    return theirs('network', 'network_error', "Couldn't reach the board.", [
+      { instruction: 'Check that this machine can reach it (a sandbox may block network access), then run it again' },
+    ])
   return theirs('platform', 'api_error', `Failed to ${doing()}.`)
 }
 
