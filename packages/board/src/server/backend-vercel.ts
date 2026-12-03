@@ -1,5 +1,5 @@
 import type { Protocol } from '../api/protocol.ts'
-import { CHANNELS_LIMIT_DEFAULT, CHANNELS_LIMIT_MAX, LEASE_DEFAULT_S, RegisterBody, type ActorView, type BoardEventView, type ChannelView, type Discovery, type GrantView, type InboxEntry, type ManagedSyncView, type MessageView, type RegistrationView, type ScheduleView, type SchemaView, type TaskClaim, type TaskView, type ThreadSummaryView } from '../api/routes.ts'
+import { CHANNELS_LIMIT_DEFAULT, CHANNELS_LIMIT_MAX, EVENTS_LAST_MAX, LEASE_DEFAULT_S, RegisterBody, type ActorView, type BoardEventView, type ChannelView, type Discovery, type GrantView, type InboxEntry, type ManagedSyncView, type MessageView, type RegistrationView, type ScheduleView, type SchemaView, type TaskClaim, type TaskView, type ThreadSummaryView } from '../api/routes.ts'
 import { duration, refusalCode, type ProfileOption } from '../client/client.ts'
 import { sha256 } from '../client/ids.ts'
 import { IMPORT_BYTES_MAX, MESSAGE_TEXT_MAX, RemoteWatcherId, TASK_LABEL, type Attachment, type Author, type Labels, type TaskState } from '../contract/schemas.ts'
@@ -2292,7 +2292,7 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
     const path = await onBoard(who, '/changes')
     const pages = await Promise.all(
       listed.map(async (channel) => {
-        const from = position.feeds[channel.id]
+        const from = position.feeds[channel.id] ?? (position.floor !== undefined ? await feedNear(who, channel, position.floor, signal) : undefined)
         // A channel the position doesn't know reads from its oldest change kept, after the position's time.
         // Each change comes with its message as it is now, so showing one costs no read of its own.
         const page = await reading<{ events: ApiChange[]; cursor: string; caughtUp?: boolean }>(who, path, { query: { ...feedOf(channel), include: 'message', ...(from?.at ? { cursor: from.at } : {}) }, signal })
@@ -2303,7 +2303,8 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
           .filter(({ change }) => from || change.createdAt > position.t)
           .filter(({ change }) => !(position.floor !== undefined && change.createdAt <= position.floor) && !(change.type === 'message.posted' && change.messageId === position.past))
         // The board's feed answers what it passed over, which for a tree may be others' events alone and short of its end.
-        return { channel, at: from?.at ?? null, next: page.cursor, events, behind: channel.id === ACROSS && page.caughtUp === false && page.cursor !== from?.at }
+        // A feed short of its end has more to read now, as a read from its oldest change does page after page.
+        return { channel, at: from?.at ?? null, next: page.cursor, events, behind: page.caughtUp === false && page.cursor !== from?.at }
       }),
     )
     const narrow = await narrowOf(who, filters)
@@ -2328,6 +2329,24 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
     const after: Record<string, Feed> = { ...position.feeds }
     for (const page of pages) after[page.channel.id] = { at: page.next, skip: 0 }
     return { events, behind: pages.some((page) => page.behind), position: { t: Math.max(position.t, ...merged.map(({ change }) => change.createdAt)), feeds: after, ...start } }
+  }
+
+  /**
+   * Where a feed goes on from just after `floor`, out of its newest changes, so a read after a message or a
+   * cursor's time doesn't page through the feed's whole history to get there. Undefined when they're all after
+   * it, or the API reads no newest changes: the feed is read from its oldest change, as before.
+   */
+  async function feedNear(who: Who, channel: ApiChannel, floor: number, signal: AbortSignal): Promise<Feed | undefined> {
+    if (!readsLast) return undefined
+    try {
+      const page = await reading<{ events: ApiChange[]; cursor: string }>(who, await onBoard(who, '/changes'), { query: { ...feedOf(channel), last: String(EVENTS_LAST_MAX) }, signal })
+      const at = page.events.findLast((change) => change.createdAt <= floor)?.cursor
+      return at === undefined ? undefined : { at, skip: 0 }
+    } catch (error) {
+      if (!unknownParameter(error, 'last')) throw error
+      readsLast = false
+      return undefined
+    }
   }
 
   /**

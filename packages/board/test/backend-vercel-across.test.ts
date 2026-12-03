@@ -585,3 +585,39 @@ describe('vercel(): callers of different access on one backend', () => {
     for (const query of ['all=true&last=20', 'channel=ops&all=true&last=20']) expect(await (await team.request(`/events?${query}`)).text()).not.toContain('value-since-replaced')
   })
 })
+
+describe('vercel(): a wait after a message in a channel with a long history', () => {
+  it("goes on from the message's place in its channel's feed, not from the feed's oldest change", async () => {
+    const api = fakeMessageboard({ feedLast: true })
+    const { team } = counted(api)
+    for (let i = 0; i < 600; i++) await team.post('busy', { text: `old ${i}` })
+    const root = await team.post('busy', { text: 'a task' })
+    const reply = await team.reply(root.id, { text: 'done' })
+    // A fresh process, as each `vb wait --re <root> --after <root>` is: it holds no position in the feed.
+    const fresh = counted(api)
+    const started = Date.now()
+    const { events } = await fresh.team.poll({ re: root.id, after: root.id, wait: 5 })
+    expect(events.map((event) => event.message?.id)).toEqual([reply.id])
+    expect(Date.now() - started).toBeLessThan(2000)
+    expect(fresh.feedReads()).toBeLessThanOrEqual(2)
+    // The cursor it printed goes on from there in another fresh process, which holds only its time.
+    const later = counted(api)
+    const waiting = later.team.poll({ re: root.id, after: events[0]!.cursor, wait: 5 })
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    const next = await team.reply(root.id, { text: 'and more' })
+    expect((await waiting).events.map((event) => event.message?.id)).toEqual([next.id])
+  }, 30_000)
+
+  it('reads a feed it has to read from its oldest change without pausing between pages', async () => {
+    // An API without `last`: the feed is read from its oldest change, a page at a time.
+    const api = fakeMessageboard()
+    const { team } = counted(api)
+    for (let i = 0; i < 600; i++) await team.post('busy', { text: `old ${i}` })
+    const root = await team.post('busy', { text: 'a task' })
+    const reply = await team.reply(root.id, { text: 'done' })
+    const started = Date.now()
+    const { events } = await counted(api).team.poll({ re: root.id, after: root.id, wait: 5 })
+    expect(events.map((event) => event.message?.id)).toEqual([reply.id])
+    expect(Date.now() - started).toBeLessThan(3000)
+  }, 30_000)
+})
