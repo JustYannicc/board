@@ -176,6 +176,7 @@ describe('vercel()', () => {
       "sync: keeps sync's records: an import as a profile of its importer, its lookups by platform ID, a receipt, and where it's synced": 'skipped',
       "sync: carries a file an import copied for a link: named as the board stored it, read by its ID, and let go with a links write without it": 'skipped',
       "sync: meets a platform user an import's text mentions: an actor as one who wrote would be, whom the text names by that actor's ID": 'skipped',
+      'sync: shows the person a sync says a platform user is beside them, who stays the platform user, until an import of theirs says no one': 'skipped',
       "sync: queues a platform thread's events in its sync's inbox once, and leases each after the one before is acked": 'skipped',
       "sync: takes an edit of a long message in its sync's inbox, under the longest event ID the protocol allows, and refuses a longer one": 'skipped',
       'sync: hands a sync each message change as a match of its @sync watcher': 'skipped',
@@ -2312,6 +2313,7 @@ describe('vercel()', () => {
       "keeps sync's records: an import as a profile of its importer, its lookups by platform ID, a receipt, and where it's synced": 'passed',
       "carries a file an import copied for a link: named as the board stored it, read by its ID, and let go with a links write without it": 'passed',
       "meets a platform user an import's text mentions: an actor as one who wrote would be, whom the text names by that actor's ID": 'passed',
+      'shows the person a sync says a platform user is beside them, who stays the platform user, until an import of theirs says no one': 'passed',
       "queues a platform thread's events in its sync's inbox once, and leases each after the one before is acked": 'passed',
       "takes an edit of a long message in its sync's inbox, under the longest event ID the protocol allows, and refuses a longer one": 'passed',
       'hands a sync each message change as a match of its @sync watcher': 'passed',
@@ -2613,6 +2615,26 @@ describe('vercel()', () => {
       ['message.edited', null],
       ['message.deleted', 'slack'],
     ])
+  })
+
+  it("shows the person a project's sync says a platform user is, beside the platform user, until an import of theirs says no one", async () => {
+    // An API that answers a read with the actors it names: on one that doesn't, who an actor is is kept for a few minutes.
+    const api = fakeMessageboard({ inlineActors: true })
+    const pong = handleOn(api, 'project:prj_pong:production')
+    await pong.register({ url: null, watch: {}, sync: [{ key: 'slack', platform: 'slack' }] })
+    const ada = { id: 'slack:user:U_ADA', handle: 'ada', name: 'Ada', avatar: null, isBot: false }
+    const origin = (ts: string) => ({ thread: 'slack:C1:1', subthread: null, message: ts, context: null })
+    const { message: first } = await pong.syncImport({ op: 'post', author: { ...ada, person: 'vercel:user:u_ada' }, from: 'slack', channel: 'general', text: 'merge both', origin: origin('1') })
+    const julian = handleOn(api)
+    const authors = async () => (await julian.channel('general').messages()).messages.map((message) => [message.text, message.by.principal, message.author])
+    // Ada's message is the platform user's, through the project: who she is on the team rides beside it.
+    expect(await authors()).toEqual([['merge both', 'vercel:project:prj_pong:production', expect.objectContaining({ kind: 'external', name: 'Ada', person: 'vercel:user:u_ada' })]])
+    expect((await julian.actors()).find((actor) => actor.id.endsWith('+slack:user:U_ADA'))).toMatchObject({ kind: 'external', person: 'vercel:user:u_ada' })
+
+    // Her next import says no one, and that holds for what she wrote before.
+    await pong.syncImport({ op: 'post', author: ada, from: 'slack', re: first!, text: 'and the other one', origin: origin('2') })
+    for (const [, , author] of await authors()) expect(author).not.toHaveProperty('person')
+    expect((await julian.actors()).find((actor) => actor.id.endsWith('+slack:user:U_ADA'))).not.toHaveProperty('person')
   })
 
   it("shows a project's import as the platform user through that project, in its environment, with its key's platform, as the API names them", async () => {

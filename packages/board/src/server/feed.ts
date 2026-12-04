@@ -37,6 +37,7 @@ export function actorView(actors: ActorsState, id: string): ActorView | null {
     avatar: author.avatar,
     ...(via ? { via } : {}),
     ...(author.platform ? { platform: author.platform } : {}),
+    ...(author.person ? { person: author.person } : {}),
     ...(verifiedRecord(author) ? { verified: true as const } : {}),
   }
 }

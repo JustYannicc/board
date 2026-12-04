@@ -130,10 +130,14 @@ type ActorView = {
   avatar?: string
   via?: { name: string | null; environment: string }
   platform?: string
+  /** The person a platform user is, as the sync that imported them said at their last import. */
+  person?: string
   lastSeenAt: number
 }
 
 const EMOJI = /^[a-z0-9_+-]{1,64}$/
+/** A person, by the actor ID the API gives one of Vercel's users. */
+const PERSON = /^vercel:user:[A-Za-z0-9_-]{1,128}$/
 const CHANNEL = /^[a-z0-9_-]+(\/[a-z0-9_-]+)*$/
 const MESSAGE_ID = /^msg_([0-9a-f-]{36})_(\d+)$/
 
@@ -1935,7 +1939,9 @@ function fakeBoard(shared: Shared, boardId: string) {
         : { id: `${owner}+${body.author.id}`, principal, profile: { name: body.author.id, platform: { key, platform: platformOf(owner, key), userId: String(body.author.id).slice(key.length + 1) } } }
       const via = shared.externalImports ? {} : { via: { name: shared.directory.projects[principal.projectId] ?? null, environment: principal.environment }, platform: platformOf(owner, key) }
       const handle = shared.externalImports || shared.platformHandles ? body.author.handle : importedHandle(shared.directory.projects[principal.projectId] ?? principal.projectId, body.author.handle, userIdOf(body.author.id))
-      actors.set(author.id, { id: author.id, kind: 'external', handle, name: body.author.name, ...(body.author.avatar ? { avatar: body.author.avatar } : {}), ...via, lastSeenAt: now() })
+      // Who the author is on the team is the sync's word, kept as each import says it: one without it says no one.
+      if (body.author.person !== undefined && !PERSON.test(String(body.author.person))) throw new Refused(400, 'invalid_import')
+      actors.set(author.id, { id: author.id, kind: 'external', handle, name: body.author.name, ...(body.author.avatar ? { avatar: body.author.avatar } : {}), ...via, ...(body.author.person ? { person: body.author.person } : {}), lastSeenAt: now() })
       // The platform users a post's or an edit's text mentions, by the actor each is: one the board hasn't met is
       // recorded as the author is, one it knows keeps its row, and one the text doesn't mention is left out.
       if ((body.op === 'post' || body.op === 'edit') && body.mentioned !== undefined) {

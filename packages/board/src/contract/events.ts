@@ -191,6 +191,12 @@ export const boardEvents = {
       /** (server) A platform user's platform (`slack`), as their sync key was registered with: for display. */
       platform: z.string().min(1).max(64).optional(),
       /**
+       * (server) The person a platform user is, as the sync that imported them said at their last
+       * import: that person's actor ID. It's that sync's word, never the board's: nothing it allows
+       * follows from it. Each `actor.seen` says it anew, so one without it ends it.
+       */
+      person: ActorId.optional(),
+      /**
        * (server) A principal a host's `authenticate` made, or one of its profiles: someone the board
        * signs in, whatever its ID or kind, so sync never writes as it. Others have none.
        */

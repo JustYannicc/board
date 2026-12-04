@@ -292,6 +292,7 @@ const externalActor = (author: ExternalAuthor, importer: { principal: string; ac
     handle: own ? author.handle : importedHandle(viaOf({ id: importer.principal, handle: importer.actor.handle }).name, author.handle, userIdOf(author.id)),
     name: author.name,
     avatar: author.avatar,
+    ...(author.person !== undefined ? { person: author.person } : {}),
   }
 }
 

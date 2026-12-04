@@ -664,9 +664,9 @@ const Imported = { author: PlatformUser, from: SyncKey.nullable() }
 /**
  * The platform's users a text mentions as `@[<their id>]`. One the board hasn't met becomes known
  * to it, as one who wrote does: named, and seen where the message is. One the text doesn't mention
- * is left out.
+ * is left out. Who a platform user is (`person`) is said of an author alone.
  */
-const Mentioned = z.array(PlatformUser).max(MENTIONED_PER_MESSAGE_MAX).optional()
+const Mentioned = z.array(PlatformUser.omit({ person: true })).max(MENTIONED_PER_MESSAGE_MAX).optional()
 
 /**
  * Where the platform event an import comes from is: its sync entry, platform channel, and thread.
@@ -981,11 +981,13 @@ export type TaskClaim = { epoch: number; token: string; until: string }
  * `kind` says who wrote it: a `person` or a platform user (`external`), an agent (`profile`), or a deployment or workflow.
  * `via` is who one with a profile acts through: an agent's person or project, or the principal whose sync speaks for a
  * platform user (`Malte via www (preview)`). `platform` is a platform user's platform (`slack`), for display: their ID
- * names the sync key they came through. `verified` says the board checked who they are rather than taking their name
+ * names the sync key they came through. `person` is the person a platform user is, by their actor ID, as the sync that
+ * imported them said at their last import: that sync's word, which the board passes on and acts on nowhere.
+ * `verified` says the board checked who they are rather than taking their name
  * from what they sent: everyone on Vercel's board, and on a local one, whoever shows under the handle a credential it
  * checked gave them, as itself or after `via`.
  */
-export type ActorView = Pick<Actor, 'kind' | 'handle' | 'name' | 'avatar' | 'via' | 'platform'> & { verified?: true }
+export type ActorView = Pick<Actor, 'kind' | 'handle' | 'name' | 'avatar' | 'via' | 'platform' | 'person'> & { verified?: true }
 /** A message as clients see it: its IDs are refs, and `version` says which of two views of it is newer. */
 export type MessageView = Omit<Message, 'id' | 're' | 'replyTo' | 'links' | 'schedule' | 'task' | 'version' | 'revision' | 'platformText'> & {
   id: string

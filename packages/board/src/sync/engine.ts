@@ -2,8 +2,8 @@ import { canonicalEmoji } from '../contract/emoji.ts'
 import type { BoardClient } from '../client/client.ts'
 import { derivedId } from '../client/ids.ts'
 import type { Actor, ExternalCopy } from '../contract/folds.ts'
-import { externalMessageKey, isThreadTarget, PREVIEW_REMOVED } from '../contract/external.ts'
-import type { ExternalAuthor, ExternalEvent, ExternalFile, ExternalLink, ExternalSnapshot, Origin } from '../contract/external.ts'
+import { ExternalAuthor, externalMessageKey, isThreadTarget, PREVIEW_REMOVED } from '../contract/external.ts'
+import type { ExternalEvent, ExternalFile, ExternalLink, ExternalSnapshot, Origin } from '../contract/external.ts'
 import { fileSize, importedFileName, typeOf } from '../contract/files.ts'
 import { ATTACHMENT_BYTES_MAX, ATTACHMENTS_PER_MESSAGE_MAX, IMPORT_BYTES_MAX, MESSAGE_TEXT_MAX, toStorable, type Attachment } from '../contract/schemas.ts'
 import type { BoardEventView, InboxItem, LinkView, MessageView, SyncThreadView } from '../api/routes.ts'
@@ -595,11 +595,40 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
     return { attachments, notes }
   }
 
+  /**
+   * A platform user with who they are on the board, as their entry's `person` says: asked about
+   * the author of every event, under the ID their provider gives them, so their record follows
+   * it. An entry that says no one, couldn't say, or has no `person` leaves them no one.
+   */
+  async function withPerson(key: string, author: ExternalAuthor): Promise<ExternalAuthor> {
+    const platform = platformOf(key)
+    // Who a user is comes from the entry's `person` alone, whatever a provider's event says of its author.
+    const { person: _named, ...user } = author
+    if (!platform.person || user.isBot) return user
+    const id = key !== platform.platform && user.id.startsWith(`${key}:`) ? `${platform.platform}:${user.id.slice(key.length + 1)}` : user.id
+    let person: unknown
+    try {
+      person = await platform.person({ ...user, id })
+    } catch (error) {
+      // Without who it was asked about: a platform user's ID is theirs, and logs outlive what a channel shows.
+      console.error(`[board] ${key}'s person couldn't say who a platform user is:`, describe(error))
+      return user
+    }
+    if (person === null || person === undefined) return user
+    const said = ExternalAuthor.shape.person.safeParse(person)
+    if (!said.success || said.data === undefined) {
+      console.error(`[board] ${key}'s person answered what isn't a person's actor ID`)
+      return user
+    }
+    return { ...user, person: said.data }
+  }
+
   /** One platform event from the inbox, through its entry's sync function. `id` is its ID there, which its writes derive theirs from. */
   async function inbound(key: string, received: InboxDelivery, meta: { id: string; attempt: number }) {
     const platform = platformOf(key)
     // Its author is the key's user, whatever the provider named them, events queued before included.
-    const item = { ...received, event: keyedEvent(key, platform.platform, received.event) }
+    const keyed = keyedEvent(key, platform.platform, received.event)
+    const item = { ...received, event: ('author' in keyed ? { ...keyed, author: await withPerson(key, keyed.author) } : keyed) as ExternalEvent }
     const { event, raw } = item
     const linked = (await find({ thread: event.thread })).thread ?? undefined
     if (event.kind === 'message') {
@@ -771,7 +800,7 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
         }
         const draft = rootDraft({ ...fetched, raw: fetched.raw ?? null })
         const root = await post({
-          author: { ...fetched.author, id: keyedId(key, platform.platform, fetched.author.id) }, channel,
+          author: await withPerson(key, { ...fetched.author, id: keyedId(key, platform.platform, fetched.author.id) }), channel,
           text: clampText(draft.text), labels: labels(draft.labels),
           origin: { channel: event.channel, thread: event.thread, subthread: null, message: `root:${meta.id}`, context: null },
           id: await writeId(1),

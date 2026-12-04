@@ -162,6 +162,8 @@ type ApiActorView = {
   avatar?: string
   via?: { name?: string | null; environment?: string | null }
   platform?: string
+  /** The person a platform user is, as the sync that imported them said: `vercel:user:<id>`. */
+  person?: string
 }
 type ApiChange = {
   type: string
@@ -728,7 +730,7 @@ function actorView(actor: ApiActor, view?: ApiActorView, project?: string): Acto
     // One the API doesn't name goes by its ID, which `@[…]` takes: a handle made up from the ID reads like one a
     // sync resolves, and no sync has it.
     const handle = view ? importedHandleOf(view.handle, principal, view, userId, project) : actor.id
-    return { id: actor.id, kind: 'external', handle, name: profile.name, avatar: null, via: viaFor(principal, view, project), platform: view?.platform ?? platform ?? key, verified: true }
+    return { id: actor.id, kind: 'external', handle, name: profile.name, avatar: null, via: viaFor(principal, view, project), platform: view?.platform ?? platform ?? key, ...(view?.person ? { person: view.person } : {}), verified: true }
   }
   if (profile) return { id: actor.id, kind: 'agent', handle: profile.name, name: profile.name, avatar: profile.avatar ?? null, via: viaFor(principal, view, project), verified: true }
   if (principal.type === 'project') return { id: actor.id, kind: 'deployment', ...deploymentNamed(principal, project), avatar: null, verified: true }
@@ -1638,7 +1640,7 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
     const platform = found.platform ?? actor.profile?.platform?.platform
     const user = actor.profile?.platform
     const handle = user && actor.principal.type !== 'external' ? importedHandleOf(found.handle, actor.principal, found, user.userId, project) : found.handle
-    return { id: actor.id, kind, handle, name: found.name ?? found.handle, avatar: found.avatar ?? null, ...via, ...(platform ? { platform } : {}), verified: true }
+    return { id: actor.id, kind, handle, name: found.name ?? found.handle, avatar: found.avatar ?? null, ...via, ...(platform ? { platform } : {}), ...(kind === 'external' && found.person ? { person: found.person } : {}), verified: true }
   }
 
   /** Projects' names by ID, as `projectNamesOf` reads them from a read of the actors list. */
@@ -2986,7 +2988,8 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
     },
   }))
 
-  const platformUser = ({ id, handle, name, avatar, isBot }: ExternalAuthor) => ({ id, handle, name, avatar, isBot })
+  // Who they are on the board goes as the sync said it, and only when it did: an API that takes no `person` refuses one.
+  const platformUser = ({ id, handle, name, avatar, isBot, person }: ExternalAuthor) => ({ id, handle, name, avatar, isBot, ...(person !== undefined ? { person } : {}) })
   /** The platform users an import's text mentions, for the API to meet as it meets the author. */
   const mentioned = (body: { mentioned?: ExternalAuthor[] | undefined }) => (body.mentioned?.length ? { mentioned: body.mentioned.map(platformUser) } : {})
   /**
@@ -3384,6 +3387,7 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
           avatar: actor.avatar ?? null,
           ...(principal ? { via: viaFor(principal, actor, project) } : {}),
           ...(actor.platform ? { platform: actor.platform } : {}),
+          ...(actor.kind === 'external' && actor.person ? { person: actor.person } : {}),
           // The API names everyone itself: its accounts' names, and its projects' for what they sync.
           verified: true as const,
         }

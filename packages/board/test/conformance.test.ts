@@ -420,14 +420,14 @@ describe('the conformance kit', () => {
       const before = await registered()
       const report = await conformance(asV0, narrowedV0)
       // What registers is skipped; noSync, an account lookup, and a narrowed caller's refused registration register nothing.
-      expect(watcherStatuses(report)).toEqual(['skipped', 'skipped', 'passed', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'passed', 'skipped'])
+      expect(watcherStatuses(report)).toEqual(['skipped', 'skipped', 'passed', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'passed', 'skipped'])
       expect(await registered()).toEqual(before)
     }
     // One with nothing in it is checked, and is left as it was.
     const empty = { owner: 'vercel:project:prj_v0:production', url: null, watch: {}, sync: [] }
     expect((await v0('POST', '/watchers', { watch: {} })).status).toBe(200)
     const report = await conformance(asV0, narrowedV0)
-    expect(watcherStatuses(report)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
+    expect(watcherStatuses(report)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
     expect(await registered()).toEqual([empty])
   })
 
@@ -438,7 +438,7 @@ describe('the conformance kit', () => {
     const narrowedV0 = { withCan: withCan(older, () => deploymentToken('v0', 'prj_v0', 'production')) }
     const watching = { url: null, watch: { fix: { tail: 'feedback' } }, sync: [] }
     expect((await v0('POST', '/watchers', watching)).status).toBe(200)
-    expect(watcherStatuses(await conformance(asV0, narrowedV0))).toEqual(['skipped', 'skipped', 'passed', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'passed', 'skipped'])
+    expect(watcherStatuses(await conformance(asV0, narrowedV0))).toEqual(['skipped', 'skipped', 'passed', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'passed', 'skipped'])
     expect((await v0('GET', '/watchers')).body.watchers).toMatchObject([watching])
     // An empty one fails the check, since the board took the path, and is left as it was.
     expect((await v0('POST', '/watchers', { watch: {} })).status).toBe(200)
@@ -454,12 +454,12 @@ describe('the conformance kit', () => {
     const v0 = caller(byPath, await deploymentToken('v0', 'prj_v0', 'production'))
     expect((await v0('POST', '/watchers', { path: '/api/board', watch: {} })).status).toBe(200)
     const report = await conformance(await clientAs(byPath, () => deploymentToken('v0', 'prj_v0', 'production')), { withCan: withCan(byPath, () => deploymentToken('v0', 'prj_v0', 'production')) })
-    expect(watcherStatuses(report)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
+    expect(watcherStatuses(report)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
     expect((await v0('GET', '/watchers')).body.watchers).toMatchObject([{ url: null, path: '/api/board', watch: {} }])
     // A person's token names no project to wake.
     const personal = wakingByPath(testBoard({ scheduler: fakeQueue().scheduler }).fetch)
     const person = await conformance(await clientOf(personal), { withCan: withCan(personal) })
-    expect(watcherStatuses(person)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
+    expect(watcherStatuses(person)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
   })
 
   it("checks a preview's path with its branch, and gives the branch back", async () => {
@@ -467,7 +467,7 @@ describe('the conformance kit', () => {
     const preview = caller(byPath, await deploymentToken('v0', 'prj_v0', 'preview'))
     expect((await preview('POST', '/watchers', { path: '/api/board', branch: 'jb/watchers', watch: {} })).status).toBe(200)
     const report = await conformance(await clientAs(byPath, () => deploymentToken('v0', 'prj_v0', 'preview')), { withCan: withCan(byPath, () => deploymentToken('v0', 'prj_v0', 'preview')) })
-    expect(watcherStatuses(report)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
+    expect(watcherStatuses(report)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
     expect((await preview('GET', '/watchers')).body.watchers).toMatchObject([{ url: null, path: '/api/board', branch: 'jb/watchers', watch: {} }])
   })
 
@@ -826,6 +826,30 @@ describe('the conformance kit', () => {
       return queueing.fetch(new Request(request, { body: JSON.stringify({ ...body, events }) }))
     }
     expect(inboxCheck(await conformance(await clientOf(renamed)))).toMatchObject({ status: 'failed', detail: 'the events leased once both are acked: expected 0, got 1' })
+  })
+
+  it('fails a board that drops the person a sync says a platform user is, or keeps one an import of theirs no longer names', async () => {
+    const personCheck = (report: Awaited<ReturnType<typeof conformance>>) => report.checks.find((check) => check.name.startsWith('shows the person a sync says a platform user is'))
+    // A board that shows an author as it did before: no one beside them.
+    const dropping = broken(testBoard({ scheduler: fakeQueue().scheduler }).fetch, { body: (text) => text.replace(/,"person":"[^"]*"/g, '') })
+    expect(personCheck(await conformance(await clientOf(dropping)))).toMatchObject({ status: 'failed', detail: `the author's person, as the import said: expected "vercel:user:conformance", got undefined` })
+    // A board that keeps who a user was once told to be: an import of theirs that names no one changes nothing.
+    // `only`: it keeps them through that kind of import alone, and hears every other.
+    const sticky = (only?: string): Fetch => {
+      const keeping = testBoard({ scheduler: fakeQueue().scheduler })
+      const told = new Map<string, string>()
+      return async (request) => {
+        if (request.method !== 'POST' || !new URL(request.url).pathname.endsWith('/sync/imports')) return keeping.fetch(request)
+        const body = (await request.json()) as { op: string; author: { id: string; person?: string } }
+        if (body.author.person) told.set(body.author.id, body.author.person)
+        const person = only === undefined || body.op === only ? told.get(body.author.id) : undefined
+        return keeping.fetch(new Request(request, { body: JSON.stringify({ ...body, author: { ...body.author, ...(person ? { person } : {}) } }) }))
+      }
+    }
+    expect(personCheck(await conformance(await clientOf(sticky())))).toMatchObject({ status: 'failed', detail: `the author's person once an import of theirs names none: expected undefined, got "vercel:user:conformance"` })
+    // A board that hears who a user is only from an import that brings text: a change to a message's links, or its delete, says nothing there.
+    for (const change of ['links', 'delete'])
+      expect(personCheck(await conformance(await clientOf(sticky(change))))).toMatchObject({ status: 'failed', detail: `their person once a ${change} import of theirs names none: expected undefined, got "vercel:user:conformance"` })
   })
 
   it('skips the @sync check for a token that syncs elsewhere, but not where the kit posts', async () => {

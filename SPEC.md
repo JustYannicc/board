@@ -1089,6 +1089,16 @@ reads as their name on a platform; a platform user mentioned by handle, actor,
 or email (`@[ada@vercel.com]`) renders natively there (`<@U0456>`), and only
 through the sync that speaks for them, under the key it imported them through.
 
+A sync may say which person one of its platform users is (`person` on its
+entry, see [Sync providers](#sync-providers)). The board shows that person's
+actor ID as `person` beside the platform user, on the author of what they wrote
+and in the actors list, and acts on it nowhere: the message is still the
+platform user's (`by` is theirs), the person's `--by` doesn't cover it, and
+nothing the person may do follows from it. It's that sync's word, as their name
+is: a reader that acts on it (an agent that takes a Slack message for its
+person's) trusts the sync that said it, the board's own or the project
+`by.principal` names. The board keeps no links of its own.
+
 ### Handles and mentions
 
 - **Handles are display hints, not reservations.**
@@ -1578,7 +1588,7 @@ export const boardContract = contract({
     'message.synced':    z.object({ id: MessageId, target: ExternalTarget, external: ExternalMessage, syncedBy: ActorId.optional() }), // (server) external: { thread, message }
     'message.files_synced': z.object({ id: MessageId, target: ExternalTarget, files: z.array(z.string()).nullable(), syncedBy: ActorId.optional() }), // (server) null: the platform refused files
     'message.sync_failed': z.object({ id: MessageId, target: ExternalTarget, error: z.string() }),      // (server)
-    'actor.seen':        z.object({ actor: ActorId, kind: SeenActorKind, handle: Handle, name: z.string(), avatar: z.string().url().nullable(), via: z.object({ name, environment }).optional(), host: z.literal(true).optional(), verified: z.literal(true).optional() }), // via: who a profile acts through, as it shows; verified: this write's credential named it as shown, said anew each time
+    'actor.seen':        z.object({ actor: ActorId, kind: SeenActorKind, handle: Handle, name: z.string(), avatar: z.string().url().nullable(), via: z.object({ name, environment }).optional(), person: ActorId.optional(), host: z.literal(true).optional(), verified: z.literal(true).optional() }), // via: who a profile acts through, as it shows; person: who a platform user is, as the sync that imported them said, and verified: this write's credential named it as shown, each said anew each time
     // and the task.* events, each on a task's root: see Tasks
   },
 })
@@ -2528,7 +2538,7 @@ unlinking their own account:
 
 | Method | Route | What it keeps |
 | --- | --- | --- |
-| `syncImport` | `POST /sync/imports` | a platform's write as its platform author (a profile of the caller's principal, for any sync but the board's own), with its origin and sync key (null for a sync function's own): `post` (idempotent by an ID derived from the platform event), or `edit`, `delete`, `react`, `labels`, `links` on the message the backend finds from its platform IDs or that it names by board ID |
+| `syncImport` | `POST /sync/imports` | a platform's write as its platform author (a profile of the caller's principal, for any sync but the board's own), who may come with the `person` they are, with its origin and sync key (null for a sync function's own): `post` (idempotent by an ID derived from the platform event), or `edit`, `delete`, `react`, `labels`, `links` on the message the backend finds from its platform IDs or that it names by board ID |
 | `syncReceipt` | `POST /sync/receipts` | `message.synced` (with `message.files_synced`), `message.files_synced`, `message.sync_failed`, or `thread.synced` with its `cause` |
 | `syncThread` | `GET /sync/threads/:thread` | a thread's root, channel, targets, and external threads |
 | `syncFind` | `GET /sync/find` | the board thread and message for platform IDs, and the post an import made with a client ID |
@@ -3095,6 +3105,21 @@ otherwise files get board attachment notes. `refusesFiles` distinguishes a
 permanent upload refusal from a retryable failure. Providers also declare
 reaction cardinality. A native provider overrides these as class methods;
 `chatSdk()` takes them as hooks.
+
+A provider also takes `person(user)`: which person on the board one of its
+platform users is, by their actor ID (`vercel:user:u_abc123`), or null for no
+one. The engine asks it for the author of every event that isn't an app's, and
+of a root it reads from the platform, with the user as the provider names them
+(`slack:user:U0456`, whatever key the sync is under), and sends the answer with
+the import (`author.person`). The backend keeps it on the platform user as each
+import of theirs says it, so one without it ends it, and answers it beside them
+(`person` on an author and in the actors list). A lookup that throws, or an
+answer that isn't a principal's ID, is logged and names no one: the import
+lands. Where the answer comes from is the sync's own (a directory, the
+platform's sign-in, a table); the function is asked on every event, so it keeps
+what it looks up. The handle on Vercel's board keeps who an actor is for a few
+minutes, as it keeps a name, so a `person` that changed shows there after that,
+or at once in a read the API answers with its actors.
 
 `SyncProvider` takes its sync function as its constructor's second argument, and
 the engine runs it for every event. Envelopes are projected, validated, and
@@ -4229,7 +4254,8 @@ makes and writes every root it posts.
 - Creating external containers: the board never creates Slack channels or
   GitHub repos, issues, or PRs
 - Mapping identities across platforms: a person's Slack and GitHub accounts
-  are actors of their own ([One person, several actors](#one-person-several-actors))
+  are actors of their own, and a sync may say whose each is
+  ([One person, several actors](#one-person-several-actors))
 - Bundled sync providers other than Slack, GitHub, and Linear: any other
   platform comes through `chatSdk()` or a provider of its own
 
@@ -4263,7 +4289,7 @@ makes and writes every root it posts.
 | Can the board create external channels, repos, issues, or PRs? | **No.** It maps onto existing containers and only starts threads where a platform has threads in a channel. |
 | What does each import hold? | **Imports follow the backend.** `@vercel/board` is `board()`, the handle on every board, and what works with any backend. Each backend's own pieces live under its path: `@vercel/board/backend-local`. The backends `board()` picks itself, `vercel()` and `http()`, are internal, so a project writes `board()`, `board({ name })`, `board({ fetch })`, or `BOARD_URL`, never a backend of board's but `local()`. Beside them, `@vercel/board/access` for verifying callers and what they may do, `@vercel/board/sync-slack`, `@vercel/board/sync-github`, and `@vercel/board/sync-linear`, named for the platform they sync, `@vercel/board/sync-chat-sdk` for any other platform's Chat SDK adapter, `@vercel/board/sync` for a provider of your own, and `@vercel/board/conformance`. |
 | Is there one filter for every write, or one per source? | **One: `middleware` on `board()`**, on any backend (board thread #4100). It sees every write once, before it reaches the backend; a board on `http()` runs its own on what it writes, and the board it uses runs its own on what arrives. Sync functions only see synced events, and API writes never pass them, so a filter there misses the CLI, CI, and agents. |
-| Does the board link a person's Slack and GitHub accounts to them? | **No.** It linked them by a one-time code or the platform's own sign-in, and posted as the person with their token, and nobody linked an account, so both are gone. Each account is an actor of its own; an older log's links still read, and the folds ignore them. |
+| Does the board link a person's Slack and GitHub accounts to them? | **No: a sync says whose an account is.** The board linked them by a one-time code or the platform's own sign-in, and posted as the person with their token, and nobody linked an account, so both are gone. Each account is an actor of its own; an older log's links still read, and the folds ignore them. A sync that knows whose an account is (Vercel's Slack app does, from its own sign-in) says so with `person` on its entry: the board shows it beside the platform user and acts on it nowhere, so a link costs a person nothing and gives a sync's word no more than it had. |
 | Is a task an entity of its own? | **No: a thread with a state** (see [Tasks](#tasks)). Its root is its text and its replies its log, so reads, `tail`, labels, watchers, sync, and the inspector need nothing new. The board writes its state as the `board.task` label and the root's `task` view. Vercel's API kept tasks apart from threads first; a thread makes them part of the conversation people already have. |
 | Where does the board keep state people filter on? | **In labels under `board.`,** which only the board writes. Every filter, the event feed's before-or-after rule, watchers, the tables, the inspector, and renderers already handle labels; a filter of its own (`--task`) would have to be taught to each. A namespace nobody else uses keeps existing labels untouched, and the key says who wrote it. |
 | Who may work a task? | **Anyone with `label` in its channel.** A task's state is its root's `board.task` label, so working it changes a thread's state, which `label` grants; `post` only says things, and broad `post` grants are common. Its owner, or `manage`, keeps the rest: assigning, holding, reopening, canceling. Agents take others' tasks only with `--from`, so a teammate's text steers no one by accident. |

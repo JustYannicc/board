@@ -685,7 +685,9 @@ export async function writeLinks(
 ) {
   const message = spent(input.authorized, 'post')
   if (message.deleted) return
-  await untilApplied(ctx, await ctx.session.append({
+  const { state: actors } = await ctx.session.state(actorsReducer)
+  const seen = seenFor(input.identity, actors)
+  await untilApplied(ctx, await ctx.session.append(...(seen ? [seen] : []), {
     type: 'message.linked',
     payload: { id: message.id, thread: message.thread, links: input.links, by: input.identity.author, from: input.from },
   }))
@@ -703,6 +705,10 @@ export async function writeDelete(
     if (input.revision !== undefined && input.revision !== (message.revision ?? message.id)) throw new HttpError(409, 'revision_conflict', `#${message.id} was deleted since revision ${input.revision}`)
     return
   }
+  // Who deletes is recorded as who writes is: a platform user is who their sync says they are now.
+  const { state: actors } = await ctx.session.state(actorsReducer)
+  const seen = seenFor(input.identity, actors)
+  const deleter: Events = seen ? [seen] : []
   const deleted: Events = [{
     type: 'message.deleted',
     payload: { id: message.id, thread: message.thread, by: input.identity.author, from: input.from ?? null },
@@ -715,11 +721,11 @@ export async function writeDelete(
           const { position, found } = await asOfNow(ctx, message.id)
           if (revision !== undefined) atRevision(found, message.id, revision)
           // Deleted in between: there's nothing left to delete, or to cancel.
-          return { position, events: found?.deleted ? [] : [...canceledByDelete(found, input.identity), ...deleted] }
+          return { position, events: found?.deleted ? [] : [...deleter, ...canceledByDelete(found, input.identity), ...deleted] }
         })
       : revision === undefined
-        ? await ctx.session.append(...deleted)
-        : await appendWhile(ctx, revisionIs(ctx, message.id, revision), deleted)
+        ? await ctx.session.append(...deleter, ...deleted)
+        : await appendWhile(ctx, revisionIs(ctx, message.id, revision), [...deleter, ...deleted])
   await untilApplied(ctx, rows)
 }
 

@@ -4,7 +4,7 @@ import type { ExternalAuthor } from '../contract/external.ts'
 import { markdownOf } from './chat.ts'
 import { z } from 'zod'
 import { envelope, eventSchema } from './events.ts'
-import { UnreadableError, type ProviderDelivery, type ProviderPost, type ReceivedEvent, type ResolvedTarget, type SyncContext } from './provider.ts'
+import { UnreadableError, type ProviderDelivery, type ProviderPost, type PersonOf, type ReceivedEvent, type ResolvedTarget, type SyncContext } from './provider.ts'
 import { createLinearAdapter } from '@chat-adapter/linear'
 import { connectLinearAdapter } from '@vercel/connect/chat'
 import { channels, type SyncFn, type SyncUnit } from './fn.ts'
@@ -21,6 +21,12 @@ export type LinearOptions = {
    * `comments` mode, with the app's own token: the adapter skips what its token's user writes.
    */
   adapter: Adapter | string
+  /**
+   * Which person on the board a Linear user is: their actor ID (`vercel:user:u_abc123`), or null
+   * for no one. It shows beside them as this sync's word (`person` on their author view), and they
+   * stay the Linear user. The board asks about the author of every event, so keep what you look up.
+   */
+  person?: PersonOf
 }
 
 /**
@@ -219,6 +225,7 @@ export class LinearProvider extends ChatSyncProvider<LinearEvent> {
       : given.adapter) as unknown as LinearAdapter
     super({
       platform: 'linear',
+      person: given.person,
       adapter,
       canStartThreads: true,
       // Checked against Linear by the class's own `resolveChannel` and `resolveTarget`, which reach its API.

@@ -343,6 +343,8 @@ export type Actor = {
   via?: Via
   /** A platform user's platform (`slack`), as their sync key was registered with: for display. */
   platform?: string
+  /** The person a platform user is, as the sync that imported them said at their last import: that person's actor ID. */
+  person?: string
   /** A host's principal, or one of its profiles: once it's seen as one, it stays one. Views leave it out. */
   host?: true
   /** Its last `actor.seen` was by a write whose credential named it as shown. Each write says it anew. */
@@ -358,7 +360,7 @@ export type ActorsState = {
 /** Who's who: `actor.seen`. */
 export function foldActors(state: ActorsState, event: BoardEvent): ActorsState {
   if (event.type !== 'actor.seen') return state
-  const { actor, kind, handle, name, avatar, via, platform, host, verified } = event.payload
+  const { actor, kind, handle, name, avatar, via, platform, person, host, verified } = event.payload
   const previous = own(state.byId, actor)
   if (previous) {
     const key = previous.handle.toLowerCase()
@@ -366,7 +368,7 @@ export function foldActors(state: ActorsState, event: BoardEvent): ActorsState {
     if (remaining.length > 0) setOwn(state.byHandle, key, remaining)
     else delete state.byHandle[key]
   }
-  setOwn(state.byId, actor, { id: actor, kind: actorKind(kind), handle, name, avatar, ...(via ? { via: { ...via } } : {}), ...(platform ? { platform } : {}), ...(host || previous?.host ? { host: true as const } : {}), ...(verified ? { verified: true as const } : {}) })
+  setOwn(state.byId, actor, { id: actor, kind: actorKind(kind), handle, name, avatar, ...(via ? { via: { ...via } } : {}), ...(platform ? { platform } : {}), ...(person ? { person } : {}), ...(host || previous?.host ? { host: true as const } : {}), ...(verified ? { verified: true as const } : {}) })
   const key = handle.toLowerCase()
   const ids = own(state.byHandle, key) ?? setOwn(state.byHandle, key, [])
   if (!ids.includes(actor)) ids.push(actor)

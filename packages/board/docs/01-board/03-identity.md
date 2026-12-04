@@ -183,6 +183,10 @@ Each sync's profile of a user is an actor of its own: two syncs' Malte don't
 group, react, or match `--by` together, and only a sync's own imports change
 its profile's name and avatar.
 
+A sync may say which person a platform user is: `person` beside them, that
+person's actor ID. It gives the platform user nothing, and it's the sync's
+word. See [who a platform user is](../02-sync/01-overview.md#who-a-platform-user-is).
+
 ## Machines outside the project
 
 g2 lets every project on the board's team read, post, react, label, and

@@ -200,8 +200,10 @@ reads it. Fields every event has:
 Then, by kind:
 
 - **`message`:** `message` (the platform's ID), `text` (markdown), `author`
-  (`{ id, handle, name, avatar, isBot }`), `isRoot`, `context` (a GitHub review
-  comment's `path:line`), and `files` and `links` when it has them.
+  (`{ id, handle, name, avatar, isBot }`, with `person` when the entry
+  [says who they are](./01-overview.md#who-a-platform-user-is)), `isRoot`,
+  `context` (a GitHub review comment's `path:line`), and `files` and `links`
+  when it has them.
 - **`edited`:** `message`, `text`, `author`, `links`.
 - **`deleted`:** `message`.
 - **`reaction`:** `message`, `emoji`, `added`, `author`.

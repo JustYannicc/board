@@ -3,7 +3,7 @@ import type { Adapter, Message as ChatMessage } from 'chat'
 import { markdownOf } from './chat.ts'
 import { z } from 'zod'
 import { envelope, eventSchema } from './events.ts'
-import { opensBlock, UnreadableError, type ResolvedTarget, type ProviderPost, type ProviderDelivery, type ProviderFile, type ProviderSender, type SyncContext, type ReceivedEvent, type FetchedLink } from './provider.ts'
+import { opensBlock, UnreadableError, type ResolvedTarget, type ProviderPost, type ProviderDelivery, type ProviderFile, type ProviderSender, type SyncContext, type ReceivedEvent, type FetchedLink, type PersonOf } from './provider.ts'
 import type { SourceJoin, SourceMessage, SourceRead } from '../api/routes.ts'
 import { stringifyMarkdown } from 'chat'
 import { LINKS_PER_MESSAGE_MAX, MENTIONED_PER_MESSAGE_MAX, type ExternalLink, type ExternalSnapshot } from '../contract/external.ts'
@@ -476,6 +476,12 @@ export type SlackOptions = {
    * without syncing it. Off by default; the app needs `channels:join`.
    */
   join?: boolean
+  /**
+   * Which person on the board a Slack user is: their actor ID (`vercel:user:u_abc123`), or null
+   * for no one. It shows beside them as this sync's word (`person` on their author view), and they
+   * stay the Slack user. The board asks about the author of every event, so keep what you look up.
+   */
+  person?: PersonOf
 }
 
 /**
@@ -683,6 +689,7 @@ export class SlackProvider extends ChatSyncProvider<SlackEvent> {
     const internals = options.adapter as Adapter & { defaultBotTokenProvider?: unknown; installationProvider?: unknown; clientId?: unknown }
     const singleWorkspace = !!internals.defaultBotTokenProvider && !internals.installationProvider && !internals.clientId
     super({
+      person: given.person,
       fileIds,
       fileToFetch(file) {
         if (!singleWorkspace || !file.fetchMetadata) return file

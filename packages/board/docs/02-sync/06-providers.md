@@ -77,7 +77,8 @@ board thread an external thread belongs to, like GitHub's review threads),
 (reading a message), `isRoot`, `context`, `fetchRoot`, `links`, `locate` and
 `url`, `mention` and `findByEmail`, `read` and `join`, `uploadFiles` and
 `refusesFiles`, `startTyping`, and `intercept` and `missed` (webhook events the
-adapter doesn't emit).
+adapter doesn't emit). `person` says
+[who a platform user is](./01-overview.md#who-a-platform-user-is) on the board.
 When no hook covers what an adapter gets wrong, extend the adapter
 ([Chat SDK's guide](https://chat-sdk.dev/docs/platform-adapters)) or write a
 native provider.
@@ -251,6 +252,7 @@ If storing fails, the webhook answers 500 so the platform retries.
 | `canStartThreads` | `false` | A board root can start a thread in a mirrored channel. |
 | `singleReaction` | `false` | One reaction per person per message, as on WhatsApp. |
 | `uploadsFiles` | `false` | Files go to the platform with `uploadFiles`; otherwise each gets a line in the text. |
+| `person` | none | [Who a platform user is](./01-overview.md#who-a-platform-user-is) on the board: `(user) => actorId \| null`. Take it in your own options and pass it on. |
 
 ## Optional methods
 

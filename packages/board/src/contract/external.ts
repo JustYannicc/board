@@ -65,6 +65,11 @@ export const ExternalAuthor = z.object({
   name: z.string().min(1),
   avatar: z.string().nullable(),
   isBot: z.boolean(),
+  /**
+   * Who they are on the board, as the sync that names them says: a person's actor ID
+   * (`vercel:user:u_abc123`). Each event says it anew, so one without it says they're no one.
+   */
+  person: z.string().min(1).max(256).refine((id) => !id.includes('+'), 'a person is a principal, never one of its profiles').optional(),
 })
 
 /**
@@ -105,6 +110,9 @@ export type ExternalLink = z.infer<typeof ExternalLink>
 
 export const ExternalLocation = z.object({ channel: ExternalTarget, thread: ExternalTarget, subthread: ExternalTarget.nullable() })
 
+/** A platform user a text mentions. Who they are on the board is said of an author alone. */
+export const MentionedUser = ExternalAuthor.omit({ person: true })
+
 /** A platform event, normalized at intake. Thread IDs are external IDs with the sync key prefix. */
 export const ExternalEvent = z.discriminatedUnion('kind', [
   z.object({
@@ -120,7 +128,7 @@ export const ExternalEvent = z.discriminatedUnion('kind', [
     /** Platform messages it links to. Older events have none. */
     links: z.array(ExternalLink).max(LINKS_PER_MESSAGE_MAX).optional(),
     /** The platform's users its text mentions, each written there as `@[<their id>]`. Older events have none. */
-    mentioned: z.array(ExternalAuthor).max(MENTIONED_PER_MESSAGE_MAX).optional(),
+    mentioned: z.array(MentionedUser).max(MENTIONED_PER_MESSAGE_MAX).optional(),
   }),
   z.object({
     kind: z.literal('edited'),
@@ -132,7 +140,7 @@ export const ExternalEvent = z.discriminatedUnion('kind', [
     /** Only the links changed (the platform sent what they say), so `text` isn't news. */
     linksOnly: z.boolean().optional(),
     /** As a message's: who its text now mentions. */
-    mentioned: z.array(ExternalAuthor).max(MENTIONED_PER_MESSAGE_MAX).optional(),
+    mentioned: z.array(MentionedUser).max(MENTIONED_PER_MESSAGE_MAX).optional(),
   }),
   z.object({
     kind: z.literal('deleted'),

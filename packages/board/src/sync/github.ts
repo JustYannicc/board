@@ -5,7 +5,7 @@ import type { ExternalAuthor, ExternalEvent } from '../contract/external.ts'
 import { markdownOf } from './chat.ts'
 import { z } from 'zod'
 import { envelope, eventSchema } from './events.ts'
-import type { ReceivedEvent, ResolvedTarget, SyncContext } from './provider.ts'
+import type { PersonOf, ReceivedEvent, ResolvedTarget, SyncContext } from './provider.ts'
 import { createGitHubAdapter } from '@chat-adapter/github'
 import { connectGitHubAdapter } from '@vercel/connect/chat'
 import { into, withRoutes, type SyncFn, type SyncUnit } from './fn.ts'
@@ -281,6 +281,12 @@ export type GitHubOptions = {
    * board looks it up from the installation token; set it to skip that call.
    */
   botUserId?: number
+  /**
+   * Which person on the board a GitHub user is: their actor ID (`vercel:user:u_abc123`), or null
+   * for no one. It shows beside them as this sync's word (`person` on their author view), and they
+   * stay the GitHub user. The board asks about the author of every event, so keep what you look up.
+   */
+  person?: PersonOf
 }
 
 /**
@@ -358,6 +364,7 @@ export class GitHubProvider extends ChatSyncProvider<GitHubEvent> {
     }
     super({
       platform: 'github',
+      person: given.person,
       adapter: options.adapter,
       canStartThreads: false,
       // By their login, which an import keeps as their name. Their handle isn't it everywhere: a sync

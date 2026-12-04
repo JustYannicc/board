@@ -139,6 +139,7 @@ export function actorSeen(seen: Actor, known: ActorsState, host = false) {
     existing.via?.name === actor.via?.name &&
     existing.via?.environment === actor.via?.environment &&
     existing.platform === actor.platform &&
+    existing.person === actor.person &&
     existing.verified === actor.verified &&
     (!host || existing.host)
   )
@@ -154,6 +155,7 @@ export function actorSeen(seen: Actor, known: ActorsState, host = false) {
       avatar: actor.avatar,
       ...(actor.via ? { via: { name: toStorable(actor.via.name), environment: actor.via.environment } } : {}),
       ...(actor.platform ? { platform: actor.platform } : {}),
+      ...(actor.person ? { person: actor.person } : {}),
       ...(host ? { host: true as const } : {}),
       ...(actor.verified ? { verified: true as const } : {}),
     },
