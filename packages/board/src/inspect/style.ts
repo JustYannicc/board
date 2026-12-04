@@ -88,7 +88,8 @@ a:focus-visible, button:focus-visible, [role='separator']:focus-visible { outlin
   gap: 8px;
 }
 /* Which board this is: its name, and where it is under it. */
-.brand .which { display: grid; min-width: 0; line-height: 1.3; }
+.brand .which { flex: 1; display: grid; min-width: 0; line-height: 1.3; }
+.brand-tools { flex-shrink: 0; display: flex; }
 .brand .name, .brand .at { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brand .at { color: var(--faint); font-size: 11px; font-weight: 400; }
 .sidebar h2 { display: flex; align-items: center; justify-content: space-between; height: 18px; margin: 16px 8px 4px; font-size: 11px; font-weight: 500; color: var(--faint); }
@@ -640,6 +641,20 @@ button.file:hover { background: var(--shade-hover); color: var(--bright); }
   .composer-footer .hint { display: none; }
   .composer-footer .send { margin-left: auto; }
 }
+
+/* --- going somewhere by name: a field over the page, and what it finds under it --- */
+.jump-backdrop { position: fixed; inset: 0; z-index: 70; background: var(--accent-transparent); }
+.jump { position: fixed; inset: 14vh auto auto 50%; z-index: 71; width: min(560px, calc(100vw - 32px)); margin: 0; transform: translateX(-50%); }
+.jump::backdrop { background: none; }
+.jump > [data-slot='command'] { display: flex; flex-direction: column; max-height: 70vh; border: 1px solid var(--dim); background: var(--bg); color: var(--muted); }
+.jump-field { flex-shrink: 0; width: 100%; height: 42px; padding: 0 14px; border: 0; border-bottom: 1px solid var(--hairline); outline: 0; background: none; font-size: 14px; }
+.jump-field::placeholder { color: var(--faint); }
+.jump-list { min-height: 0; padding: 6px; overflow-y: auto; }
+.jump .item .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* What says nothing was found is there all along, for a screen reader to hear it: it takes no room until it says so. */
+.jump .empty-item:empty { padding: 0; }
+.jump .empty-item:not(:empty) { padding: 12px 14px; }
+.jump .item svg, .jump-view { flex-shrink: 0; width: 13px; color: var(--faint); }
 
 .toasts { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; z-index: 60; }
 .toast { max-width: 420px; padding: 8px 12px; border: 1px solid var(--dim); background: var(--bg); color: var(--bright); }

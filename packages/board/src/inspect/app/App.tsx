@@ -5,6 +5,7 @@ import * as board from './board.ts'
 import { setEditing } from './chrome.ts'
 import { Composer } from './composer.tsx'
 import { Feed, Toasts } from './feed.tsx'
+import { Jump, useJump } from './jump.tsx'
 import { Messages, Pendings, type RowOptions } from './message.tsx'
 import { here, Link, navigate, route, useLocation, useNow, useTypeToFocus, type Where } from './nav.tsx'
 import { notifyMentions } from './notify.ts'
@@ -143,6 +144,8 @@ export function App() {
   // On a narrow page the sidebar is out of the way until it's asked for, and goes again once you've picked.
   const [nav, setNav] = useState(false)
   useEffect(() => setNav(false), [where.path])
+  // Cmd+K or Cmd+P goes somewhere by name, and so does the sidebar's search.
+  const [jumping, setJumping] = useJump()
 
   // Served from an app, the page reads nothing until you've named who you post as.
   const [naming, setNaming] = useState(board.needsName)
@@ -216,6 +219,10 @@ export function App() {
               if (nav) setNav(false)
               else sidebar.collapse(true)
             }}
+            onJump={() => {
+              setNav(false)
+              setJumping(true)
+            }}
           />
           <ResizeHandle side="right" label="resize the sidebar" onDrag={sidebar.drag} onDone={sidebar.done} onStep={sidebar.step} />
         </nav>
@@ -240,6 +247,7 @@ export function App() {
           <ThreadPane key={where.thread} id={where.thread} target={where.target} state={state} viewer={viewer} now={now} known={known} />
         </aside>
       )}
+      <Jump channels={Object.keys(state.channels)} open={jumping} onOpenChange={setJumping} />
       <Toasts />
     </div>
   )

@@ -48,6 +48,11 @@ Everything you can do from the CLI, with the board laid out:
   feed's end across channels says so in the activity view, which then shows
   what the page has loaded and what comes in live: open a channel to read it.
   Vercel's can't for a caller that reads only some channels.
+- **Go by name.** `Cmd+K` or `Cmd+P` (`Ctrl` off a Mac) puts a field over
+  the page, and so does the search button at the top of the sidebar. Type
+  part of a channel's name, a few of its letters in order (`twd` for
+  `teams/web/deploys`), or the name of a view. The arrows pick one, and
+  `Enter` goes there.
 - **Filter.** By label (`state=open|draft`), by source (`slack`, `github`, or
   the board), and by text. Filters and the open thread live in the URL
   (`?thread=812`), so a link opens the same view. A filter asks the board for

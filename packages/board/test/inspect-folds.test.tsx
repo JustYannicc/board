@@ -33,7 +33,7 @@ async function load() {
    */
   const sidebar = (url: string, channels: ChannelView[] = paths.map((path) => ({ path }) as ChannelView)) => {
     const state: State = { ...initialState, me, discovery: { url } as State['discovery'], channels: Object.fromEntries(channels.map((channel) => [channel.path, channel])) }
-    const html = renderToStaticMarkup(<Sidebar state={state} current={{ view: 'activity' }} onCollapse={() => {}} />)
+    const html = renderToStaticMarkup(<Sidebar state={state} current={{ view: 'activity' }} onCollapse={() => {}} onJump={() => {}} />)
     const scroll = html.slice(html.indexOf('sidebar-scroll'), html.indexOf('sidebar-foot'))
     const lines: string[] = []
     let depth = -1

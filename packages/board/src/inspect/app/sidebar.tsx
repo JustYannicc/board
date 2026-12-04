@@ -1,9 +1,10 @@
-import { Check, ChevronDown, ChevronRight, ChevronsUpDown, Lock, PanelLeftClose, Plus, Settings } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, ChevronsUpDown, Lock, PanelLeftClose, Plus, Search, Settings } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Me } from '../../api/routes.ts'
 import * as board from './board.ts'
 import { toast } from './chrome.ts'
 import { fold, useFolded } from './folds.ts'
+import { JUMP_KEYS } from './jump.tsx'
 import { Avatar } from './message.tsx'
 import { Link, navigate, type Route } from './nav.tsx'
 import { groupOf, groupsOver, held, nest, type Group } from './nest.ts'
@@ -42,7 +43,7 @@ function useSeen(state: State, current: Route): Record<string, number> {
   return seen
 }
 
-export function Sidebar({ state, current, onCollapse }: { state: State; current: Route; onCollapse: () => void }) {
+export function Sidebar({ state, current, onCollapse, onJump }: { state: State; current: Route; onCollapse: () => void; onJump: () => void }) {
   const seen = useSeen(state, current)
   // Where this browser keeps what's yours on this board: the same place what you've seen is kept.
   const here = state.discovery?.url ?? location.host
@@ -129,9 +130,14 @@ export function Sidebar({ state, current, onCollapse }: { state: State; current:
           <span className="name">{where.name}</span>
           {where.at && <span className="at">{where.at}</span>}
         </span>
-        <button className="tool" title="hide the sidebar" onClick={onCollapse}>
-          <PanelLeftClose size={15} strokeWidth={1.75} />
-        </button>
+        <span className="brand-tools">
+          <button className="tool" title={`go to a channel (${JUMP_KEYS})`} onClick={onJump}>
+            <Search size={14} strokeWidth={1.75} />
+          </button>
+          <button className="tool" title="hide the sidebar" onClick={onCollapse}>
+            <PanelLeftClose size={15} strokeWidth={1.75} />
+          </button>
+        </span>
       </div>
       <div className="sidebar-scroll">
         <Link to="/" className="item" current={current.view === 'activity'}>
