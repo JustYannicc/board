@@ -19,7 +19,7 @@ type Principal =
   | { type: 'external'; id: string; syncKey: string }
 
 /** Who the sync Vercel runs for a board itself is: a project of Vercel's own, on every board. */
-const OWN_SYNC: Principal = { type: 'project', projectId: 'board-sync', environment: 'production' }
+const OWN_SYNC = { type: 'project', projectId: 'board-sync', environment: 'production' } as const satisfies Principal
 /** That sync, as a test's caller: what it writes is what Vercel's API finds a link's message in. */
 export const VERCELS_SYNC = 'project:board-sync:production'
 type Actor = {
@@ -2138,8 +2138,13 @@ function fakeBoard(shared: Shared, boardId: string) {
       if (!message) throw new Refused(404, 'message_not_found')
       const mine = copies.get(message.id) ?? {}
       const failed = failures.get(message.id) ?? {}
+      // Slack's link to a copy, as Vercel asks Slack for it: a reply's names its thread.
+      const slackLink = (copy: { thread: string; message: string } | undefined) => {
+        const [, channel, thread] = copy?.thread.split(':') ?? []
+        return copy && channel ? `https://acme.slack.com/archives/${channel}/p${copy.message.replace('.', '')}${thread === copy.message ? '' : `?thread_ts=${thread}&cid=${channel}`}` : null
+      }
       return {
-        // Every project's targets, each saying whose it is.
+        // Every project's targets, each saying whose it is. Vercel links the copies the sync it runs for the board made.
         targets: (bindings.get(message.threadId) ?? []).map(({ target, projectId }) => ({
           target,
           key: prefixOf(target),
@@ -2147,6 +2152,7 @@ function fakeBoard(shared: Shared, boardId: string) {
           message: mine[`${projectId ?? ''}|${target}`]?.message ?? null,
           undelivered: failed[`${projectId ?? ''}|${target}`] ?? null,
           ...(projectId !== undefined ? { projectId } : {}),
+          ...(projectId === OWN_SYNC.projectId ? { url: slackLink(mine[`${projectId}|${target}`]) } : {}),
         })),
       }
     }

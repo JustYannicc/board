@@ -199,6 +199,7 @@ www/slack      C0D2K4R7Q1M  message 1792780391.118204
 ```
 
 Only the project's own sync links its copies, since it has the platform's app.
+Vercel links the copies of a [sync it runs](./05-managed.md#links).
 
 ## Targets
 

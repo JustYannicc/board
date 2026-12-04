@@ -3695,6 +3695,33 @@ describe('a link to a message the sync Vercel runs for the board brought here', 
     expect((await julian.as('fixer', { can: { alerts: ['read'] } }).linked(link('1700000000.000100'))).message.text).toBe('the deploy is stuck')
   })
 
+  it("says where a board message's copy is in Slack by Slack's link, which Vercel gives for the sync it runs, and for no project's", async () => {
+    const api = fakeMessageboard({ projects: { prj_www: 'www' } })
+    const julian = handleOn(api)
+    const root = await julian.post('alerts', { text: 'checkout is down' })
+    const reply = await julian.reply(root.id, 'on it')
+    // Vercel's sync starts the thread in the Slack channel it mirrors, and sends the reply to it; www's own sync starts it in another.
+    const sync = handleOn(api, VERCELS_SYNC)
+    const www = handleOn(api, 'project:prj_www:production')
+    await sync.register({ url: null, watch: {}, sync: [{ key: 'slack-T0ACME', platform: 'slack' }] })
+    await www.register({ url: null, watch: {}, sync: [{ key: 'slack', platform: 'slack' }] })
+    const thread = 'slack-T0ACME:C0ALERTS:1700000100.000100'
+    await sync.syncReceipt({ kind: 'thread', message: root.id, target: 'slack-T0ACME:C0ALERTS', targetKind: 'channel', cause: 'config' })
+    await sync.syncReceipt({ kind: 'message', message: root.id, target: 'slack-T0ACME:C0ALERTS', external: { thread, message: '1700000100.000100' } })
+    await sync.syncReceipt({ kind: 'message', message: reply.id, target: 'slack-T0ACME:C0ALERTS', external: { thread, message: '1700000150.000100' } })
+    await www.syncReceipt({ kind: 'thread', message: root.id, target: 'slack:C_WWW', targetKind: 'channel', cause: 'config' })
+    await www.syncReceipt({ kind: 'message', message: root.id, target: 'slack:C_WWW', external: { thread: 'slack:C_WWW:1700000200.000100', message: '1700000200.000100' } })
+    const targets = async (id: string) => (await julian.sync(id)).targets.map(({ key, message, url }) => [key, message, url]).sort(([a], [b]) => a!.localeCompare(b!))
+    expect(await targets(root.id)).toEqual([
+      ['board-sync/slack-T0ACME', '1700000100.000100', 'https://acme.slack.com/archives/C0ALERTS/p1700000100000100'],
+      ['www/slack', '1700000200.000100', null],
+    ])
+    expect(await targets(reply.id)).toEqual([
+      ['board-sync/slack-T0ACME', '1700000150.000100', 'https://acme.slack.com/archives/C0ALERTS/p1700000150000100?thread_ts=1700000100.000100&cid=C0ALERTS'],
+      ['www/slack', null, null],
+    ])
+  })
+
   it('asks the API one thing more than reading the thread does', async () => {
     const { api, root } = await mirrored()
     const julian = handleOn(api)

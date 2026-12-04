@@ -4096,7 +4096,7 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
       const at = locate(id)
       if (!at) throw notFound(`message not found: ${id}`, 'message_not_found')
       // The API reads the message as it answers, so one that isn't there is its 404. Each target says whose sync's it is.
-      const { targets } = await syncApi<{ targets: (Omit<Protocol['synced']['output']['targets'][number], 'url'> & { projectId?: string })[] }>(
+      const { targets } = await syncApi<{ targets: (Omit<Protocol['synced']['output']['targets'][number], 'url'> & { projectId?: string; url?: string | null })[] }>(
         who,
         'GET',
         await onBoard(who, `/messages/${encodeURIComponent(id)}/synced`),
@@ -4106,14 +4106,14 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
       const foreign = (projectId: string | undefined): projectId is string => projectId !== undefined && projectId !== own
       const others = [...new Set(targets.flatMap(({ projectId }) => (foreign(projectId) ? [projectId] : [])))]
       const names = others.length ? await projectNames(who, { key: others.join(' '), found: (names) => others.every((id) => names.has(id)) }) : new Map<string, string>()
-      // The API keeps platform IDs and parses no URLs: the board's own sync knows its platforms' links. Another project's
-      // key is named by that project (`www/slack`), and only that project's sync, which has its app, links its copies.
+      // This deployment's own sync knows its platforms' links. Another project's key is named by that project (`www/slack`),
+      // and only whoever runs its sync, which has its app, links its copies: the API does, for a sync Vercel runs for the board.
       return {
         targets: await Promise.all(
-          targets.map(async ({ projectId, ...target }) => {
+          targets.map(async ({ projectId, url, ...target }) => {
             if (foreign(projectId)) {
               const key = `${names.get(projectId) ?? projectId}/${target.key}`
-              return { ...target, key, target: `${key}${target.target.slice(target.key.length)}`, url: null }
+              return { ...target, key, target: `${key}${target.target.slice(target.key.length)}`, url: url ?? null }
             }
             return { ...target, url: binding && target.thread !== null && target.message !== null ? await binding.linkOf(target.key, target.thread, target.message) : null }
           }),

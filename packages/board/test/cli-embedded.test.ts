@@ -804,7 +804,7 @@ describe('the embedded CLI', () => {
     }
   })
 
-  it("reads the thread a Slack link names, where Vercel runs the board's sync, and says the same of any link it can't", async () => {
+  it("reads the thread a Slack link names, and links a message's copy in Slack, where Vercel runs the board's sync", async () => {
     const home = await isolated()
     const api = fakeMessageboard({ slug: 'acme' })
     // Vercel mirrors a Slack channel with alerts, and brings Ada's message and a reply in.
@@ -829,6 +829,12 @@ describe('the embedded CLI', () => {
       }
       const missing = await capture(() => app.run(['read', 'https://acme.slack.com/archives/C0ALERTS/p1600000000000100', '--scope', 'acme']))
       expect([missing.code, missing.stdout, missing.stderr]).toEqual([1, '', expect.stringMatching(/^error: Couldn't find that link's message on this board\./)])
+      // The other way: a board message that went out says where its copy is by Slack's link, which Vercel gives.
+      const posted = (await capture(() => app.run(['post', 'alerts', 'production is down', '--scope', 'acme']))).stdout.trim()
+      await sync.syncReceipt({ kind: 'thread', message: posted, target: 'slack-T0ACME:C0ALERTS', targetKind: 'channel', cause: 'config' })
+      await sync.syncReceipt({ kind: 'message', message: posted, target: 'slack-T0ACME:C0ALERTS', external: { thread: 'slack-T0ACME:C0ALERTS:1700000100.000100', message: '1700000100.000100' } })
+      const where = await capture(() => app.run(['sync', posted, '--scope', 'acme']))
+      expect([where.code, where.stdout, where.stderr]).toEqual([0, 'board-sync/slack-T0ACME  C0ALERTS  https://acme.slack.com/archives/C0ALERTS/p1700000100000100\n', ''])
     } finally {
       fetching.mockRestore()
       process.chdir(cwd)

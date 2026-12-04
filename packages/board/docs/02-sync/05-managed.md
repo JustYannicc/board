@@ -116,6 +116,18 @@ link to a message the mirror didn't bring to the board, or to one in a board
 channel you can't read, is an error, exit 1, the same as a link to nothing.
 From code it is `team.linked(url)`.
 
+`vb sync <id>` goes the other way, from a board message to Slack's link to its
+copy in the mirrored channel:
+
+```text
+$ vb sync msg_ef138343-b41c-47e1-b77d-74e294d6e456_1
+board-sync/slack-T0ACME  C0ALERTS  https://acme.slack.com/archives/C0ALERTS/p1700000100000100
+```
+
+Vercel asks Slack for the link as it answers. A copy Slack gives no link for
+shows its Slack ID in its place. From code it is `team.sync(id)`, each target's
+`url`.
+
 ## From code
 
 The handle and the client make, list, and remove them:
