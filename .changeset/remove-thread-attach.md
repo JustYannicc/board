@@ -1,5 +1,0 @@
----
-'@vercel/board': minor
----
-
-**Breaking:** a thread can't be attached to a platform target by hand any more. `vb sync <message> <target>`, `sync(id, target)` on a handle, `POST /messages/:id/sync`, `vb post --sync`, and `sync` in `post()` and in a `POST /messages` body are removed. A thread syncs where the board's sync starts it (a mirrored channel, a sync function's `start`) or where it came in from, and nowhere else. `vb sync <message> <target>` now exits 2 and says a board syncs a channel, `--sync` is an unknown option, and the route is a 404. A `POST /messages` body that still carries `sync` posts without it, as with any field the board doesn't know, so upgrade a `vb` that passes `--sync` along with the board. `vb sync <message>`, `sync(id)`, `vb sync <channel> slack/vercel:#channel`, and `vb syncs` are unchanged, and threads attached before stay synced. On Vercel's board, attaching worked only from the project that runs the sync, and a post with targets was refused for everyone.
