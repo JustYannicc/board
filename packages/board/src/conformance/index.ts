@@ -2289,6 +2289,61 @@ const CHECKS: Check[] = [
   },
   {
     group: 'sync',
+    name: "carries a file an import copied for a link: named as the board stored it, read by its ID, and let go with a links write without it",
+    run: async (ctx) => {
+      const key = SYNC_KEY
+      const thread = `${key}:${ctx.labels.conformance}:linked`
+      const author = { id: `${key}:user:${ctx.labels.conformance}`, handle: 'conformance', name: 'Conformance', avatar: null, isBot: false }
+      const origin = { thread, message: '1' }
+      const registered = await registerSync(ctx)
+      if ('skip' in registered) return registered.skip
+      const { where } = registered
+      try {
+        const bytes = new TextEncoder().encode(`conformance ${ctx.labels.conformance}: a linked message's file\n`)
+        let attachment: Awaited<ReturnType<typeof ctx.board.upload>>
+        try {
+          attachment = await ctx.board.upload({ data: bytes, name: 'conformance-linked.txt', type: 'text/plain' })
+        } catch (error) {
+          // A board that keeps no files says so, as the attachments group reports it.
+          if (error instanceof BoardError && error.status === 501) return `not kept here: ${error.message}`
+          throw error
+        }
+        const url = `https://conformance.invalid/${ctx.labels.conformance}/linked`
+        const links = (copied: boolean) => [{
+          url, message: null, unavailable: null,
+          snapshot: { author: 'Conformance', text: 'what it links to', createdAt: null, files: [{ name: 'conformance-linked.txt', url: null, ...(copied ? { attachment: attachment.id } : {}) }] },
+        }]
+        let imported: { message: string | null }
+        try {
+          imported = await ctx.board.syncImport({
+            op: 'post', author, from: key, channel: ctx.channel, text: `conformance: see ${url}`, labels: ctx.labels, noSync: true, links: links(true),
+            origin: { channel: `${key}:${ctx.labels.conformance}`, thread, subthread: null, message: '1', context: null },
+            id: `conformance-linked-${ctx.labels.conformance}`,
+          })
+        } catch (error) {
+          if (error instanceof BoardError && error.status === 403) return `this token can't sync in ${ctx.channel}`
+          throw error
+        }
+        const id = imported.message
+        isRef(id, "an import's message")
+        const file = async () => (await ctx.board.thread(id!)).message.links[0]?.snapshot?.files[0]
+        const stored = await file()
+        // Provenance is the board's: what it stored, not what the import said of it.
+        same(JSON.stringify(stored?.attachment), JSON.stringify({ id: attachment.id, name: attachment.name, type: attachment.type, size: attachment.size }), "the link's file, as the board stored it")
+        check((await ctx.board.thread(id!)).message.attachments.length === 0, "a link's file isn't one of the message's own")
+        const response = await ctx.board.download(attachment.id)
+        same(new TextDecoder().decode(await response.arrayBuffer()), new TextDecoder().decode(bytes), "the link's file's bytes")
+        // Its links, written again without the copy: the file is only a link.
+        await ctx.board.syncImport({ op: 'links', author, from: key, origin, links: links(false) })
+        same((await file())?.attachment, undefined, "the link's file, once its links no longer name the copy")
+      } finally {
+        await ctx.board.syncImport({ op: 'delete', author, from: key, origin }).catch(() => {})
+        await ctx.board.register({ ...where, watch: {} }).catch(() => {})
+      }
+    },
+  },
+  {
+    group: 'sync',
     name: "meets a platform user an import's text mentions: an actor as one who wrote would be, whom the text names by that actor's ID",
     run: async (ctx) => {
       const key = SYNC_KEY

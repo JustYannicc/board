@@ -1890,6 +1890,31 @@ function fakeBoard(shared: Shared, boardId: string) {
     const owner = principalId(actor.principal)
     const scope = scopeOf(actor.principal)
     let found: RegExpExecArray | null
+    /**
+     * A message's links, as an import sends them: a file the importer copied for a snapshot is tied to the message as its
+     * own files are, each to one message, and named as the API stored it. With the message's own, at most 10.
+     */
+    const keepLinks = (message: Message, links: NonNullable<Message['links']>, uploader: Actor) => {
+      type Sent = { files?: ({ attachment?: string } & Record<string, unknown>)[] } & Record<string, unknown>
+      const ids = [...new Set(links.flatMap((link) => (link.snapshot as Sent | null)?.files?.flatMap((file) => (file.attachment ? [file.attachment] : [])) ?? []))]
+      if ((message.attachments?.length ?? 0) + ids.length > 10) throw bad('A message carries up to 10 different attachments.')
+      const files = new Map(ids.map((id) => {
+        const attachment = attachments.get(id)
+        if (!attachment || !samePrincipal(attachment.createdBy.principal, uploader.principal)) throw new Refused(404, 'attachment_not_found')
+        if (attachment.state !== 'ready') throw new Refused(409, 'attachment_not_ready')
+        if (attachment.messageId && attachment.messageId !== message.id) throw new Refused(409, 'attachment_already_posted')
+        return [id, attachment] as const
+      }))
+      for (const file of files.values()) file.messageId = message.id
+      message.links = links.map((link) => {
+        const snapshot = link.snapshot as Sent | null
+        if (!snapshot?.files) return link
+        return { ...link, snapshot: { ...snapshot, files: snapshot.files.map((file) => {
+          const stored = file.attachment ? files.get(file.attachment)! : undefined
+          return stored ? { ...file, attachment: { id: stored.id, name: stored.name, type: stored.type, size: stored.size } } : file
+        }) } }
+      })
+    }
     if (method === 'POST' && rest === '/sync/imports') {
       // The key it came through, or for a write a sync makes as the user, the user's own.
       const key: string = body.from ?? prefixOf(body.author.id)
@@ -1942,7 +1967,7 @@ function fakeBoard(shared: Shared, boardId: string) {
         if (body.from !== undefined && body.from !== null) message.from = body.from
         if (origin) message.origin = origin
         if (body.noSync) message.noSync = true
-        if (body.links?.length) message.links = body.links
+        if (body.links?.length) keepLinks(message, body.links, actor)
         if (origin) {
           // A platform root binds its thread to its platform thread, which announces nothing.
           if (body.channelId !== undefined) {
@@ -2016,7 +2041,7 @@ function fakeBoard(shared: Shared, boardId: string) {
         if (Object.keys(changed).length) emit(thread.channelId, { type: 'message.labeled', ...ref, labels: changed, ...through }, author)
       } else if (body.op === 'links') {
         // The API keeps a message's links as an edit of it.
-        message.links = body.links
+        keepLinks(message, body.links, actor)
         message.changes++
         emit(thread.channelId, { type: 'message.edited', ...ref, revision: message.revision, ...through }, author)
       }
@@ -2361,7 +2386,12 @@ function fakeBoard(shared: Shared, boardId: string) {
       if (method === 'GET' && !found[2]) {
         const posted = attachment?.messageId ? MESSAGE_ID.exec(attachment.messageId) : null
         const message = posted ? threads.get(`thr_${posted[1]}`)?.messages[Number(posted[2]) - 1] : undefined
-        if (!attachment || attachment.state !== 'ready' || !(own || (message && message.deletedAt === undefined))) throw new Refused(404, 'attachment_not_found')
+        // A posted file reads through the message that carries it: among its own files, or copied for one of its links.
+        const carried = !!message && message.deletedAt === undefined && (
+          (message.attachments ?? []).some((file) => file.id === attachment?.id) ||
+          (message.links ?? []).some((link) => (link.snapshot as { files?: { attachment?: { id: string } }[] } | null)?.files?.some((file) => file.attachment?.id === attachment?.id))
+        )
+        if (!attachment || attachment.state !== 'ready' || !(own || carried)) throw new Refused(404, 'attachment_not_found')
         return { attachment, url: `${STORAGE}${attachment.id}`, expiresAt: now() + 60_000 }
       }
     }

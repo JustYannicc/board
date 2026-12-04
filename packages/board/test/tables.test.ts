@@ -50,6 +50,8 @@ const WORDS = ['PR', '#1', 'fix', 'Bug', 'deploy', 'ÉCLAIR', 'naïve', '100%', 
 /** Mentions as people write them, by handle, actor ID, or email, and one in code that doesn't count. */
 const MENTIONS = ['@bo', '@ADA', '@ada/claude', '@sam', '@constructor', '@[vercel:user:u_bo]', '@[vercel:user:u_ada+claude]', '@[slack:user:U1]', '@[Bo@Vercel.com]', '`@bo`']
 const FILES = ['f_one', 'f_two', 'f_three', 'f_four']
+/** A file no message has of its own: only a link's snapshot carries it, copied from the message it links to. */
+const LINKED_FILE = 'f_linked'
 const LABELS: Record<string, string>[] = [{ kind: 'bug' }, { kind: 'feature' }, { pr: '1' }, { pr: '2' }, { 'tag.x': 'y' }, { constructor: 'x' }]
 
 /** A random board history: every event type the messages fold handles, and some it ignores. */
@@ -195,7 +197,12 @@ function history(seed: number, length: number): BoardEvent[] {
       else if (kind === 'react') push('reaction.added', { ...base, emoji: r.pick(['eyes', '+1', 'thumbs_up', 'constructor', '__proto__']) })
       else if (kind === 'unreact') push('reaction.removed', { ...base, emoji: r.pick(['eyes', 'thumbs_up', 'constructor', '__proto__']) })
       else if (kind === 'labels') push('labels.changed', { id: target.id, thread: target.thread, by: author, set: labels(), unset: r.chance(0.5) ? [r.pick(['kind', 'pr', 'tag.x', 'constructor'])] : [] })
-      else if (kind === 'linked') push('message.linked', { ...base, links: [{ url: 'https://example.com', message: null, snapshot: null, unavailable: null }] })
+      else if (kind === 'linked')
+        push('message.linked', { ...base, links: [{
+          url: 'https://example.com', message: null, unavailable: null,
+          // For half the messages what it links to is quoted, with a file the board copied. No draw: the histories stay as they were.
+          snapshot: target.id % 2 === 0 ? { author: 'Ada', text: 'quoted', createdAt: null, files: [{ name: 'shot.png', url: null, attachment: { id: LINKED_FILE, name: 'shot.png', type: 'image/png', size: 1 } }] } : null,
+        }] })
       else if (kind === 'failed') push('message.sync_failed', { id: target.id, thread: target.thread, target: 'slack:C1', error: 'not_in_channel' })
       else if (kind === 'synced') {
         // A root's receipt in a channel target says which platform thread it started.
@@ -455,8 +462,10 @@ function conformance(open: () => Promise<MessageTables>) {
     const events = history(9, 400)
     const tables = await applied(events)
     const { messages } = fold(events)
-    for (const id of FILES) {
-      const carrying = Object.values(messages.byId).filter((m) => m.attachments.some((file) => file.id === id)).sort((a, b) => a.id - b.id)
+    for (const id of [...FILES, LINKED_FILE]) {
+      const carrying = Object.values(messages.byId)
+        .filter((m) => m.attachments.some((file) => file.id === id) || m.links.some((link) => link.snapshot?.files.some((file) => file.attachment?.id === id)))
+        .sort((a, b) => a.id - b.id)
       expect(carrying.length).toBeGreaterThan(0)
       expect(await tables.withAttachment(id)).toEqual(carrying)
     }

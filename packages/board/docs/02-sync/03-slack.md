@@ -234,8 +234,29 @@ as written. `vb read` and `vb inspect` quote each one under the message.
   forward with no text of its own imports as the shared message, quoted, with
   its link: `> **Ada**: deploys are down`.
 
-Snapshots are what the message said when the link arrived. Files in them are
-linked, not copied.
+Snapshots are what the message said when the link arrived.
+
+A linked message's files come over too, when the app can fetch them. Each is
+copied to the board and named in the snapshot as an attachment, beside its
+link to where it lives in Slack:
+
+```text
+$ vb read 812
+#812  Julian · 2m
+      see <https://acme.slack.com/archives/C0123/p1727000000123456>
+      ↪ Ada · https://acme.slack.com/archives/C0123/p1727000000123456
+      > export is broken
+      > file shot.png · image/png · 17 KB · nXHY2NjUHuzE5F1QpXyBdQ
+```
+
+- Whoever reads the message reads the copy, as they read the message's own
+  files: `vb download nXHY2NjUHuzE5F1QpXyBdQ`.
+- A message carries at most 10 files, its own and its links' copies together.
+  A file past that stays a link, and so does one over 25 MB or one Slack
+  doesn't hand to the app, such as a file from a channel the app isn't in.
+  The board tries once, and never holds the message for it.
+- When the preview is removed in Slack, its copies no longer read through the
+  message.
 
 ## Read on demand
 

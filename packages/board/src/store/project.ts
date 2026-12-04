@@ -30,7 +30,18 @@ export type Change = {
   summary?: { root: number } & Summary
 }
 
-const termsOf = (message: Message) => JSON.stringify([message.labels, mentionTerms(message.text), message.attachments.map((file) => file.id)])
+/**
+ * The files a message carries: its own, and the ones copied for the messages it links to. A
+ * reader of the message may have any of them.
+ */
+export const carriedFiles = (message: Message): string[] => [
+  ...new Set([
+    ...message.attachments.map((file) => file.id),
+    ...message.links.flatMap((link) => link.snapshot?.files.flatMap((file) => (file.attachment ? [file.attachment.id] : [])) ?? []),
+  ]),
+]
+
+const termsOf = (message: Message) => JSON.stringify([message.labels, mentionTerms(message.text), carriedFiles(message)])
 
 /**
  * Applies one event to what the tables hold, with the same fold the board has

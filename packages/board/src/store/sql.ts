@@ -3,7 +3,7 @@ import { setOwn } from '../contract/own.ts'
 import type { ExternalCopy, Message, SyncedThread } from '../contract/folds.ts'
 import { externalMessageKey } from '../contract/external.ts'
 import { mentionTerms } from '../contract/mentions.ts'
-import { concernedMessageId, project, projectSync, syncReads, type Before, type Change, type SyncChange } from './project.ts'
+import { carriedFiles, concernedMessageId, project, projectSync, syncReads, type Before, type Change, type SyncChange } from './project.ts'
 import type { MessageFilter, MessageTables, Page, ThreadsPage, ThreadSummary } from './types.ts'
 
 /** The SQL a database speaks. */
@@ -313,7 +313,7 @@ export function sqlTables(db: Db): MessageTables {
           ? [
               ...Object.entries(m.labels).map(([key, value]) => [key, clean(value)] as const),
               ...indexedMentions(m.text).map((term) => [MENTION, clean(term)] as const),
-              ...[...new Set(m.attachments.map((file) => file.id))].map((id) => [ATTACHMENT, clean(id)] as const),
+              ...carriedFiles(m).map((id) => [ATTACHMENT, clean(id)] as const),
             ]
           : null,
       summary: change.summary ?? null,

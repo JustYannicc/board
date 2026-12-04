@@ -22,7 +22,7 @@ import {
   SentTaskNote,
   TaskState,
 } from '../contract/schemas.ts'
-import { ExternalAuthor, ExternalEvent, ExternalTarget, Link as LinkSchema, LINKS_PER_MESSAGE_MAX, MENTIONED_PER_MESSAGE_MAX, Origin } from '../contract/external.ts'
+import { ExternalAuthor, ExternalEvent, ExternalTarget, Link as LinkSchema, LinkFile, LinkSnapshot, LINKS_PER_MESSAGE_MAX, MENTIONED_PER_MESSAGE_MAX, Origin } from '../contract/external.ts'
 import type { BoardEvent } from '../contract/events.ts'
 import type { Link } from '../contract/external.ts'
 import type { Actor, Channel, ExternalCopy, Message, Task } from '../contract/folds.ts'
@@ -655,8 +655,11 @@ const SyncKey = z.string().min(1).max(64)
 /** A platform message an import changes, by its platform thread and ID; without a message, the root of the board thread the platform thread belongs to. */
 const ImportOrigin = z.object({ thread: ExternalTarget, message: z.string().min(1).max(300).optional() })
 
-/** A link as an import carries it: a board message it names is a ref. */
-const ImportLink = LinkSchema.extend({ message: Ref.nullable() })
+/** A link as an import carries it: a board message it names is a ref, and a file the importer copied is its attachment's ID, as a post's files are. */
+const ImportLink = LinkSchema.extend({
+  message: Ref.nullable(),
+  snapshot: LinkSnapshot.extend({ files: z.array(LinkFile.extend({ attachment: AttachmentId.optional() })).max(20) }).nullable(),
+})
 
 /**
  * A platform user, as sync names them to the board. Their avatar shows wherever they do, so one

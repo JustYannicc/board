@@ -1369,7 +1369,8 @@ vb download nXHY2NjUHuzE5F1QpXyBdQ
   board stops listing them, and the bytes stay in storage: an ID's bytes
   never change, and another message may carry the same file. A file is
   readable by its uploader (the principal, recorded beside its metadata,
-  never in the log), and wherever a message carrying it is readable. A post carries only files
+  never in the log), and wherever a message carrying it is readable: among
+  its own files, or copied for a message it links to. A post carries only files
   its author may read, so a file can't cross into another channel. A file that
   must not be read again (a screenshot with a secret in it) needs deleting
   from storage itself.
@@ -3240,8 +3241,18 @@ the board reads nothing in its place, until Slack sends a preview again. A
 forwarded message is a link too: Slack sends it only as an `is_share`
 attachment, whose snapshot is the shared message. A forward with no text of its
 own imports as that message quoted (`> **Ada**: …`) with its permalink below. `vb read` and `vb inspect` quote each one under the message. Snapshots
-are what the message said when the link arrived; its files are linked, not
-copied.
+are what the message said when the link arrived. Its files are linked where
+they live, and one the app can fetch is copied too: the provider says how to
+fetch it (`source`, at intake only), the engine fetches and uploads it as it
+does a message's own, and the snapshot's file names the copy
+(`attachment`, an ID in the import, `{ id, name, type, size }` as the board
+stored it). A message carries at most 10 files, its own and its links' copies
+together: one past that stays a link, as does one over 25 MB, or one the
+platform won't hand over, after one try, so a linked file never holds its
+message back. A copy made for an earlier version of the message's links is
+kept, not made again. A reader of the message may have the copy, as its own
+files; once the message's links name it no more (the preview was removed), it
+no longer reads through the message.
 
 **Reading on demand.** `GET /sources/:key/read` (`readSource` on the handle),
 on the board that runs the entry, reads a channel (`#name` or `C0123`, newest 50 by default, shown oldest first),

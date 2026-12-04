@@ -136,7 +136,8 @@ export function Links({ items }: { items: MessageView['links'] }) {
             {!link.snapshot && <span className="faint">couldn't read it: {link.unavailable ?? 'unknown'}</span>}
           </div>
           {link.snapshot?.text && <Text text={link.snapshot.text} />}
-          {link.snapshot?.files.map((file, i) => (
+          {link.snapshot && <Attachments items={link.snapshot.files.flatMap((file) => (file.attachment ? [file.attachment] : []))} />}
+          {link.snapshot?.files.filter((file) => !file.attachment).map((file, i) => (
             <div key={i} className="link-file">
               <FileText size={12} strokeWidth={1.75} />
               {file.url ? <a href={file.url} target="_blank" rel="noreferrer">{file.name}</a> : <span>{file.name}</span>}

@@ -174,6 +174,7 @@ describe('vercel()', () => {
       'watchers: matches a registered tail, hands the match to a pull, and takes its ack': 'skipped',
       'watchers: wakes by path only where its discovery says so, and only a Vercel project': 'skipped',
       "sync: keeps sync's records: an import as a profile of its importer, its lookups by platform ID, a receipt, and where it's synced": 'skipped',
+      "sync: carries a file an import copied for a link: named as the board stored it, read by its ID, and let go with a links write without it": 'skipped',
       "sync: meets a platform user an import's text mentions: an actor as one who wrote would be, whom the text names by that actor's ID": 'skipped',
       "sync: queues a platform thread's events in its sync's inbox once, and leases each after the one before is acked": 'skipped',
       "sync: takes an edit of a long message in its sync's inbox, under the longest event ID the protocol allows, and refuses a longer one": 'skipped',
@@ -2309,6 +2310,7 @@ describe('vercel()', () => {
     const report = await conformance(handleOn(api, 'project:prj_pong:production'), { withHeaders: withHeadersOn(api, 'project:prj_pong:production') })
     expect(Object.fromEntries(report.checks.filter((check) => check.group === 'sync').map((check) => [check.name, check.status]))).toEqual({
       "keeps sync's records: an import as a profile of its importer, its lookups by platform ID, a receipt, and where it's synced": 'passed',
+      "carries a file an import copied for a link: named as the board stored it, read by its ID, and let go with a links write without it": 'passed',
       "meets a platform user an import's text mentions: an actor as one who wrote would be, whom the text names by that actor's ID": 'passed',
       "queues a platform thread's events in its sync's inbox once, and leases each after the one before is acked": 'passed',
       "takes an edit of a long message in its sync's inbox, under the longest event ID the protocol allows, and refuses a longer one": 'passed',
@@ -2983,6 +2985,47 @@ describe('vercel()', () => {
     await julian.reply(root!.id, { text: 'looking' })
     await pong.fetch(new Request(`${PONG_URL}/wake`, { method: 'POST' }))
     await vi.waitFor(() => expect(s.posts.map((post) => [post.threadId, post.text])).toEqual([['slack:C1:300', expect.stringContaining('looking')]]))
+  })
+
+  it("copies the files of a message a Slack message links to, and lets them go with the preview", async () => {
+    const api = fakeMessageboard()
+    const s = fakePlatform('slack')
+    const pong = board({
+      backend: vercel({ team: 'team_test', api: API, fetch: as(api, 'project:prj_pong:production'), files: api.files }),
+      url: PONG_URL,
+      basePath: '/api/board',
+      sync: { slack: slack({ adapter: s.adapter }, channels({ C1: 'general' })) },
+    })
+    const hook = (body: unknown) => pong.fetch(new Request(`${PONG_URL}/webhooks/slack`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+    s.served.set('https://files.slack.test/shot.png', png)
+    const link = 'https://acme.slack.com/archives/C9/p1791322095443859'
+    const id = '1791322999.000050'
+    const text = `see <${link}>`
+    // Slack's preview of the linked message, with the file it shows the channel.
+    const preview = {
+      is_msg_unfurl: true, channel_id: 'C9', ts: '1791322095.443859', author_name: 'Ada', text: 'export is broken',
+      files: [{ id: 'F1', name: 'shot.png', mimetype: 'image/png', size: png.byteLength, url_private: 'https://files.slack.test/shot.png', permalink: 'https://acme.slack.com/files/U_ADA/F1/shot.png' }],
+    }
+    await hook({ type: 'message', threadId: `slack:C1:${id}`, id, text: `see ${link}`, user: 'U_JB', raw: { type: 'message', ts: id, text, attachments: [preview] } })
+    const julian = handleOn(api)
+    const linked = async () => (await julian.channel('general').messages()).messages[0]?.links?.[0]
+    await vi.waitFor(async () => expect((await linked())?.snapshot?.files).toEqual([
+      { name: 'shot.png', url: 'https://acme.slack.com/files/U_ADA/F1/shot.png', attachment: { id: expect.any(String), name: 'shot.png', type: 'image/png', size: png.byteLength } },
+    ]))
+    // The linking message has no file of its own, and whoever reads it reads the copy.
+    expect((await julian.channel('general').messages()).messages[0]!.attachments ?? []).toEqual([])
+    const copy = (await linked())!.snapshot!.files[0]!.attachment!.id
+    expect(new Uint8Array(await (await julian.download(copy)).arrayBuffer())).toEqual(png)
+
+    // The preview is removed in Slack: the copy no longer reads through the message.
+    await hook({ type: 'event_callback', event: {
+      type: 'message', subtype: 'message_changed', channel: 'C1', event_ts: '1791323001.000400',
+      message: { type: 'message', ts: id, user: 'U_JB', text },
+      previous_message: { type: 'message', ts: id, user: 'U_JB', text, attachments: [preview] },
+    } })
+    await vi.waitFor(async () => expect((await linked())?.unavailable).toBe('preview_removed'))
+    await expect(julian.download(copy)).rejects.toMatchObject({ status: 404 })
   })
 
   it('reads, joins, and shows typing on Slack through its own sync, which has the app to do it with', async () => {

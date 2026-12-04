@@ -980,7 +980,7 @@ function build(options: A2Options, binding: BoardBinding) {
             ...(body.origin && !ownSync(caller) ? { importedBy: principal.id } : {}),
             after: afterAt(body.after),
             attachments,
-            links: await linksOf(principal, body.links),
+            links: await linksOf(principal, body.links, attachments.length),
             introduces,
           })
           return posted.id
@@ -1015,7 +1015,7 @@ function build(options: A2Options, binding: BoardBinding) {
       else if (body.op === 'react')
         await writeReaction(writes, { identity: author, authorized: await authorized('react'), emoji: body.emoji, remove: body.remove ?? false, from: body.from })
       else if (body.op === 'labels') await writeLabels(writes, { identity: author, authorized: await authorized('label'), set: body.set, unset: body.unset, if: body.if })
-      else await writeLinks(writes, { identity: author, authorized: await authorized('post'), links: (await linksOf(principal, body.links)) ?? [], from: body.from })
+      else await writeLinks(writes, { identity: author, authorized: await authorized('post'), links: (await linksOf(principal, body.links, found.attachments.length)) ?? [], from: body.from })
       return { message: ref(found.id) }
     },
 
@@ -1341,11 +1341,17 @@ function build(options: A2Options, binding: BoardBinding) {
    * readers see that snapshot as the message's. Any other keeps its URL, and the platform's
    * snapshot if it came with one.
    */
-  async function linksOf(principal: Granted, links: readonly (Omit<Link, 'message'> & { message: string | null })[] | undefined): Promise<Link[] | undefined> {
+  async function linksOf(principal: Granted, links: Extract<Protocol['syncImport']['input'], { op: 'links' }>['links'] | undefined, carried: number): Promise<Link[] | undefined> {
     if (!links) return undefined
     const { state: actors } = await session.state(actorsReducer)
+    // The files the importer copied for its snapshots, as the board stored them: with the
+    // message's own, at most what a message carries.
+    const copied = [...new Set(links.flatMap((link) => link.snapshot?.files.flatMap((file) => (file.attachment ? [file.attachment] : [])) ?? []))]
+    if (carried + copied.length > ATTACHMENTS_PER_MESSAGE_MAX) throw badRequest(`links: a message carries at most ${ATTACHMENTS_PER_MESSAGE_MAX} files, its links' among them`)
+    const stored = new Map((await attachmentsFor(principal, copied)).map((attachment) => [attachment.id, attachment]))
     return Promise.all(
-      links.map(async ({ message: ref, ...link }): Promise<Link> => {
+      links.map(async ({ message: ref, snapshot: sent, ...rest }): Promise<Link> => {
+        const link = { ...rest, snapshot: sent && { ...sent, files: sent.files.map(({ attachment, ...file }) => (attachment ? { ...file, attachment: stored.get(attachment)! } : file)) } }
         const id = ref === null ? null : indexOf(ref)
         const found = id === null || id === 0 ? null : await reads.message(id)
         if (!found || found.deleted || !principal.access.readable(found.channel)) return { ...link, message: null }

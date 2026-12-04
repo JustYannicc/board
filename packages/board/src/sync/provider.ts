@@ -2,7 +2,7 @@ import type { VercelDeployment } from '../contract/bots.ts'
 import { z } from 'zod'
 import type { Actor } from '../contract/folds.ts'
 import type { MessageView, SourceJoin, SourceRead } from '../api/routes.ts'
-import { ExternalEvent, type ExternalAuthor, type ExternalFile, type ExternalLink, type Link } from '../contract/external.ts'
+import { ExternalEvent, type ExternalAuthor, type ExternalFile, type ExternalLink, type ExternalSnapshot, type Link } from '../contract/external.ts'
 import type { ProviderEvent, SyncRoot } from './events.ts'
 import { routesOf, type Routes, type Sync, type SyncFn } from './fn.ts'
 
@@ -27,7 +27,7 @@ export type Renderer = (input: RenderInput) => string
 export type FileDelivery = { message: string; files: string[] }
 
 /** What a linked message said, or why the platform wouldn't say. */
-export type FetchedLink = Pick<Link, 'snapshot' | 'unavailable'>
+export type FetchedLink = { snapshot: ExternalSnapshot | null; unavailable: Link['unavailable'] }
 
 /** Why a platform wouldn't read a channel or thread on demand. Its message is shown as is. */
 export class UnreadableError extends Error {

@@ -1,7 +1,7 @@
 // Platform-side shapes: where a message came from, what it links to, and events as sync
 // normalizes them. Plain zod, so a handle on any backend can use them without loading A2.
 import { z } from 'zod'
-import { MessageId, MESSAGE_TEXT_MAX } from './schemas.ts'
+import { Attachment, MessageId, MESSAGE_TEXT_MAX } from './schemas.ts'
 
 
 /**
@@ -21,15 +21,22 @@ export const Origin = z.object({
   context: z.string().max(300).nullable(),
 })
 
+/** A file on a linked message: its name, and where it lives on its platform. */
+export const LinkFile = z.object({ name: z.string().min(1).max(1000), url: z.string().max(4000).nullable() })
+
 /** What a linked message said, as the board saw it when the link arrived. */
 export const LinkSnapshot = z.object({
   author: z.string().min(1).max(256),
   text: z.string().max(MESSAGE_TEXT_MAX),
   /** When it was written, if the platform said. */
   createdAt: z.string().max(64).nullable(),
-  /** Its files, linked rather than copied. */
-  files: z.array(z.object({ name: z.string().min(1).max(1000), url: z.string().max(4000).nullable() })).max(20),
+  /**
+   * Its files, each linked where it lives. One sync could fetch is copied too: an `attachment`,
+   * read like a message's own, wherever the message that links it is read.
+   */
+  files: z.array(LinkFile.extend({ attachment: Attachment.optional() })).max(20),
 })
+export type LinkSnapshot = z.infer<typeof LinkSnapshot>
 
 /**
  * A platform message linked from a message (a Slack permalink): the board message
@@ -79,11 +86,18 @@ export type ExternalFile = z.infer<typeof ExternalFile>
  * (`thread`, with the sync key prefix, and `message`), and what it said when the
  * platform sent that along (Slack's unfurl).
  */
+/**
+ * What a linked message said, as a platform sent it: a file may say how to fetch it (`source`),
+ * for the board to copy when the link lands.
+ */
+export const ExternalSnapshot = LinkSnapshot.extend({ files: z.array(LinkFile.extend({ source: ExternalFile.optional() })).max(20) })
+export type ExternalSnapshot = z.infer<typeof ExternalSnapshot>
+
 export const ExternalLink = z.object({
   url: z.string().min(1).max(4000),
   thread: ExternalTarget,
   message: z.string().min(1).max(300),
-  snapshot: LinkSnapshot.nullable(),
+  snapshot: ExternalSnapshot.nullable(),
   /** Whoever posted the link took its preview away on the platform: the board drops its snapshot, and reads none itself. */
   previewRemoved: z.boolean().optional(),
 })

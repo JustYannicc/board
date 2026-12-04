@@ -123,7 +123,10 @@ function embed(link: NonNullable<MessageView['links']>[number], pad: string): st
   return [
     `${pad}↪ ${author}${link.message !== null ? ` · #${link.message}` : ''} · ${link.url}`,
     ...shown.map((line) => `${pad}> ${line}`),
-    ...files.map((file) => `${pad}> file ${file.name}${file.url ? ` ${file.url}` : ''}`),
+    // A file the board copied reads as a message's own does, by its ID (`vb download`); another, by where it lives.
+    ...files.map((file) => file.attachment
+      ? `${pad}> file ${file.attachment.name} · ${file.attachment.type} · ${fileSize(file.attachment.size)} · ${file.attachment.id}`
+      : `${pad}> file ${file.name}${file.url ? ` ${file.url}` : ''}`),
   ]
 }
 
