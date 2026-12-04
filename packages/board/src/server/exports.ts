@@ -10,9 +10,9 @@ export type { VercelBoardListed as ListedBoard } from './backend-vercel.ts'
 export type ListBoardsOptions = {
   /** The team: its ID (`team_…`) or its slug. By default the one the environment finds: in Node, the deployment's, `VERCEL_ORG_ID`, or the linked project's. */
   team?: string
-  /** Vercel's API, `https://api.vercel.com` by default. */
+  /** Where requests for Vercel's API go, `https://api.vercel.com` by default: as `board({ api })` takes it. */
   api?: string
-  /** How requests reach the API, with credentials it takes. In Node, by default, the ones `board()` finds. */
+  /** How requests reach the API, with credentials it takes. In Node, by default, the ones `board()` finds; with `api`, the plain `fetch`. */
   fetch?: typeof fetch
 }
 /** The team's boards you may use, and the ID of its default board when you may use it, else null. */

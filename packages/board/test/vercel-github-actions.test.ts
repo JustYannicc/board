@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { board } from '../src/server/index.ts'
 import { vercel } from '../src/backend-vercel/index.default.ts'
-import { credentialSource, vercel as nodeVercel } from '../src/backend-vercel/index.ts'
+import { credentialed, credentialSource, vercel as nodeVercel } from '../src/backend-vercel/index.ts'
 import { handFetch, handLogin, handToken } from '../src/client/node.ts'
 import { VERSION } from '../src/version.ts'
 import { as, fakeMessageboard } from './messageboard.ts'
@@ -167,13 +167,15 @@ describe("a GitHub Actions job on Vercel's board", () => {
     const api = fakeMessageboard({ tokens: { [RUN]: 'github:repo:700001' } })
     const { asked, sent } = inActions(api)
     vi.stubEnv('VERCEL_ORG_ID', 'team_test')
-    await expect(board({ backend: nodeVercel({ api: 'https://api.example.com' }) }).post('ci', 'deploy failed')).rejects.toMatchObject({
-      status: 400,
-      code: 'wrong_audience',
-      origin: 'handle',
-    })
+    // What answers at an `api` adds credentials of its own: the request goes there with none, and
+    // what comes back is that address's own refusal.
+    await expect(board({ backend: nodeVercel({ api: 'https://api.example.com' }) }).post('ci', 'deploy failed')).rejects.toMatchObject({ status: 401, origin: 'board' })
     expect(asked).toEqual([])
-    expect(sent).toEqual([])
+    expect(sent).toEqual([null])
+    // The fetch that carries the job's token refuses any other address itself.
+    await expect(credentialed()('https://api.example.com/v1/messageboard/me?teamId=team_test')).rejects.toMatchObject({ status: 400, code: 'wrong_audience', origin: 'handle' })
+    expect(asked).toEqual([])
+    expect(sent).toEqual([null])
   })
 
   it("says why GitHub gave no token, as the handle's own error, not that Vercel's API didn't answer", async () => {

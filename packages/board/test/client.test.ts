@@ -344,7 +344,7 @@ describe('board() with no backend', () => {
     const team = testBoard()
     // A page's own session, as the board recognizes it: here, a token its fetch adds.
     const fetch = bearer((input, init) => team.fetch(new Request(input, init)), await personToken())
-    expect(() => defaultBoard()).toThrow("board: pass a fetch that sends credentials Vercel's API takes, or a backend")
+    expect(() => defaultBoard()).toThrow("board: pass a fetch that sends credentials Vercel's API takes, an api that adds them, or a backend")
     // With a fetch, Vercel's board, by its name.
     const api = fakeMessageboard({ boards: [{ name: 'security' }] })
     const onVercel = defaultBoard({ name: 'security', fetch: as(api, 'user:u_jb') })

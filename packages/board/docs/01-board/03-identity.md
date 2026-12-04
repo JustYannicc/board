@@ -36,7 +36,8 @@ discovery there names another URL, they get no token and fail with
 another one and collect tokens it could replay there.
 
 Outside Node, `board({ fetch })` brings its own credentials for Vercel's board,
-since nothing finds them. See the [handle reference](../04-reference/02-board.md).
+since nothing finds them, or `board({ api })` names a route of your app that
+adds them. See the [handle reference](../04-reference/02-board.md).
 
 ### From your terminal
 

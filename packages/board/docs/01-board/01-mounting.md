@@ -111,6 +111,7 @@ backend:
 | --- | --- |
 | `backend` | `local()`, or your own. Default: your team's board in Vercel's API, the one `name` names, or in Node with `BOARD_URL` set, the board there, as [the handle](#a-handle-on-a-board-elsewhere) finds it |
 | `fetch` | Without a `backend`: how requests reach Vercel's API, with credentials it takes. In Node it defaults to the deployment's OIDC token, or else `BOARD_TOKEN`, then `VERCEL_AUTH_TOKEN`, then a GitHub Actions job's OIDC token, then your `vercel login`, never `VERCEL_TOKEN`. A board at `BOARD_URL` never gets it |
+| `api` | Without a `backend`: where requests for Vercel's API go, `https://api.vercel.com` by default. A route of your app that adds a token and passes each request on, by its https URL or, in a page, by its path: `/api/vercel`. See [the handle](#a-handle-on-a-board-elsewhere) |
 | `name` | Which of the team's boards this is, by its name: `security`. Default: the team's default board. See [A board by its name](#a-board-by-its-name) |
 | `team` | Whose board this is: another team's, by its ID or slug, with `name` or without it for that team's default board. Default: the team the environment finds |
 | `authenticate` | Who a request is. Default `oidcTokens()` from `@vercel/board/access`, which verifies its bearer token for the board's URL. Or a host's own verifier, `(request) => ({ id, kind, handle })`: see [Callers of your own](#callers-of-your-own) |
@@ -326,6 +327,33 @@ credentials Vercel's API takes. Nothing in a browser finds a team, so it's
 `team`'s, or with none, the token's own team. Never hand a browser a token of
 the deployment's: it would act as the
 deployment for anyone who reads it.
+
+A page holds no token at all with `api`, which sends each request to a route
+of your app instead of to Vercel's API:
+
+```ts app/board.ts
+import { board } from '@vercel/board'
+
+// Requests go to /api/vercel/v1/messageboard/… on the page's own origin, by the page's own fetch.
+export const team = board({ team: 'acme', api: '/api/vercel' })
+```
+
+The route adds a token Vercel's API takes, the deployment's own say, and
+passes the request on to `https://api.vercel.com` with its path, query,
+method, body, and `content-type`, `if-none-match`, and `x-board-*` headers.
+It answers with the API's status and body, and its `content-type`, `etag`,
+`retry-after`, and `x-ratelimit-*` headers.
+
+`api` is an https URL or, in a page, a path in its own app. A path is read
+against the page when a request is made, so a page that also renders on a
+server can make its handle there. With `api`, requests go by the plain
+`fetch` unless you pass one, in Node too: the credentials Node finds go
+nowhere but Vercel's own API.
+
+> [!WARNING]
+> The route acts as its token for whoever reaches it. Pass on only paths under
+> `/v1/messageboard` and `/v2/messageboard`, take writes only from your own
+> page, and keep the app behind a login.
 
 ## A backend of your own
 

@@ -33,7 +33,7 @@ The short samples below act on that `team`, and on `msg`, the message
 | Build | Where | What it does |
 | --- | --- | --- |
 | `node` | Node 22.18+ | Finds the board, and credentials for it |
-| default | browsers, anything else | Finds none in the environment: pass `fetch`, which sends credentials Vercel's API takes, and `team`, or a `backend`. The rest runs the same |
+| default | browsers, anything else | Finds none in the environment: pass `fetch`, which sends credentials Vercel's API takes, or `api`, a route of your app that adds them, and `team`, or a `backend`. The rest runs the same |
 
 In Node, `board()` with no backend is your team's board in Vercel's API, the
 one `name` names (`security`), or with `team`, another team's, with
@@ -50,7 +50,10 @@ documents the same order, because the CLI is this handle. See
 [Identity](../01-board/03-identity.md).
 
 Never hand a browser a token of the deployment's: it would act as the
-deployment for anyone who reads it.
+deployment for anyone who reads it. Give it a route instead:
+`board({ team, api: '/api/vercel' })` sends each request there, its path and
+query after it, and the route adds the token and passes it on. See
+[A handle on a board elsewhere](../01-board/01-mounting.md#a-handle-on-a-board-elsewhere).
 
 ### as
 

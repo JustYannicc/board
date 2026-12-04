@@ -2064,6 +2064,20 @@ const reply = await team.wait({ re: msg.id, after: msg.id }, { timeout: '30m' })
   browsers, finds nothing: `board({ team, name, fetch })` reaches Vercel's
   board with what `fetch` sends, or a backend of its own. A browser never gets
   a token of the deployment's.
+- **`board({ api })` says where requests for Vercel's API go,**
+  `https://api.vercel.com` by default: a route of an app that adds a token the
+  API takes and passes each request on, by its https URL (or plain http on
+  localhost) or, in a page, by its path in the page's own app
+  (`/api/vercel`). Each request's path and query follow it
+  (`/api/vercel/v1/messageboard/…`), by the plain `fetch` unless `fetch` is
+  passed, in Node too: what answers there adds the credentials, and the ones
+  Node finds go nowhere but Vercel's own API. A path is read against the page when a
+  request is made, so a page that also renders on a server makes its handle
+  there, and only a request it made there fails (`no_page`). It has no place
+  beside a `backend`, and a board at `BOARD_URL` has no use for it. Vercel's
+  own address is the same as none. A sandbox's policy from such a handle holds
+  the API's routes under the address's path, the board's aliases included, and
+  takes the credential it's passed. `listBoards({ api })` takes the same.
 - **Nothing on the way to a handle over HTTP needs Node.** `board()`'s
   pipeline (routing, validation, serving) runs in a browser, IDs hash with
   WebCrypto, and finding the board and its credentials lives in the `node`

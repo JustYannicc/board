@@ -86,7 +86,7 @@ describe('a copy of the inspector, in an app outside this package', () => {
         "import { createRoot } from 'react-dom/client'",
         "import { App } from './inspector/App.tsx'",
         '',
-        "const team = board({ team: 'acme', fetch: (input, init) => fetch(input, { ...init, credentials: 'include' }) })",
+        "const team = board({ team: 'acme', api: '/api/vercel' })",
         "createRoot(document.getElementById('root')!).render(<App team={team} base=\"/board\" />)",
       ].join('\n'),
     )

@@ -288,15 +288,9 @@ import { createRoot } from 'react-dom/client'
 import { App } from './inspector/App.tsx'
 import './inspector/style.css'
 
-// Your team's board on Vercel. A browser holds no credentials, so `fetch` sends each request
-// through a route of your app, which adds a token Vercel's API takes.
-const team = board({
-  team: 'acme',
-  fetch: (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input)
-    return fetch(`/api/vercel${url.pathname}${url.search}`, init)
-  },
-})
+// Your team's board on Vercel. A browser holds no credentials, so `api` sends each request to
+// a route of your app, which adds a token Vercel's API takes and passes it on.
+const team = board({ team: 'acme', api: '/api/vercel' })
 
 createRoot(document.getElementById('root')!).render(<App team={team} />)
 ```

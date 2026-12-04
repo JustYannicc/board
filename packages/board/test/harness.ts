@@ -52,7 +52,7 @@ export function board(options: BoardOptions): Board {
  * board()'s options and the local board engine's, side by side, as tests write them. `auth` is
  * `oidcTokens()`'s options, for board()'s `authenticate`. Without a store, it's one in memory.
  */
-export type MountOptions = Partial<A2Options> & Omit<BoardOptions, 'backend' | 'fetch' | 'id'> & { auth?: OidcTokensOptions }
+export type MountOptions = Partial<A2Options> & Omit<BoardOptions, 'backend' | 'fetch' | 'id' | 'api'> & { auth?: OidcTokensOptions }
 
 /** A board on the local board's engine: each option to the one that takes it. It has the engine's extras, for tests to look inside. */
 export function mount(options: MountOptions) {
@@ -114,7 +114,7 @@ export function testBoard(options: MountOptions = {}) {
  * A board as `local({ memory: true })` keeps one, with its scheduler in this process, whose tokens
  * come from a local test issuer: what a test that needs only a board, end to end, runs against.
  */
-export function localBoard(options: Omit<BoardOptions, 'backend' | 'fetch' | 'id'> & { auth?: OidcTokensOptions } = {}) {
+export function localBoard(options: Omit<BoardOptions, 'backend' | 'fetch' | 'id' | 'api'> & { auth?: OidcTokensOptions } = {}) {
   const { auth, url, ...rest } = options
   const backend = local({ memory: true })
   const created = board({
