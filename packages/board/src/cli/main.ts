@@ -1029,6 +1029,7 @@ function failureOf(error: unknown): Failure {
         return own('usage', 'invalid_arguments', [helpRecovery()])
       case 'wrong_audience':
       case 'redirected':
+      case 'not_a_board':
         return own('usage', 'wrong_url')
       case 'too_large':
         return { ...own('limit', 'payload_too_large'), message: `Can't ${doing()}. ${sentence(message)}` }

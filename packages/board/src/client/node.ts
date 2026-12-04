@@ -572,6 +572,15 @@ function guarded(url: string, doFetch: typeof fetch, suppliedToken?: Resolvable<
   async function attempt(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers ?? (input instanceof Request ? input.headers : undefined))
     init = { ...init, headers }
+    // A server on this machine, at its root: no Deployment Protection, and a page there is the app around the board, like vb serve's inspector.
+    const { hostname, pathname, origin } = new URL(url)
+    if (LOOPBACK.has(hostname) && pathname === '/')
+      return through(doFetch, input, init, null).catch((error) => {
+        if (!(error instanceof Wall)) throw error
+        throw new BoardError('not_a_board', `${url} answered with a web page, not a board's API.`, error.status, {
+          hint: `Use ${origin}/api/board, where vb serve and an app's board() answer.`,
+        })
+      })
     // An explicit bypass secret still wins: it's what `vercel env pull` setups used before
     // Trusted Sources. On Vercel it's a system variable, the deployment's own project's secret,
     // so it never leaves its own hosts: another project's board gets OIDC, not a key to this one.
