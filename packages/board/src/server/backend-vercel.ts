@@ -3522,7 +3522,6 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
       return { attachment: fileOf(found.attachment), data: response.body }
     },
     async post(caller, input, signal) {
-      if (input.sync?.length) throw notSupported('sync')
       const who = whoOf(caller)
       const clientId = input.id !== undefined ? await clientIdOf(input.id) : undefined
       let made: { thread: ApiThread; message: ApiMessage } | Posted

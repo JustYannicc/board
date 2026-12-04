@@ -4,7 +4,7 @@
 
 - `vb post <channel> "<text>"` starts a thread and prints its id; `--label k=v` labels the root.
 - `vb post <id> "<text>"` replies in that message's thread instead, like `vb reply`; `--label` labels the
-  reply, and `--sync` with an id exits 2.
+  reply.
 - `vb reply <id> "<text>"` adds to a thread; replying to a reply files it in the same thread.
 - Text from stdin with `-`; text may be left out with `--attach`.
 - `--attach <file>` (repeatable) uploads files; `vb download <attachment> [path|-]` gets one back.

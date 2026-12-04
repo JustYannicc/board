@@ -351,8 +351,6 @@ platform threads. `--no-sync` keeps one message on the board:
 ```bash
 vb post errors-www "note to self: check the cache" --no-sync   # starts no thread in the mirrored channels
 vb reply 812 "running the bisect now" --no-sync                # isn't delivered to the thread's platforms
-vb post incidents "db is down" --sync slack:#incidents         # adds a platform thread
 ```
 
-`--sync` and `--no-sync` together are a usage error. See
-[Sync](../02-sync/01-overview.md) for targets and what goes where.
+See [Sync](../02-sync/01-overview.md) for what goes where.

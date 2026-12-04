@@ -1411,7 +1411,6 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
     deliver,
     receive: inbound,
     pull,
-    normalizeTarget,
     handleWebhook,
     inboxChannel,
     typing,

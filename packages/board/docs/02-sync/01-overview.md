@@ -13,7 +13,7 @@ Replies, reactions, edits, and deletes follow the same path.
 ```text
 inbound   Slack ─▶ /webhooks/slack ─▶ inbox ─▶ import ─▶ board: message.posted
 outbound  vb reply ─▶ message.posted ─▶ sync ─▶ Slack ─▶ receipt: message.synced
-attach    vb sync ─▶ receipt: thread.synced ─▶ sync ─▶ Slack (root + backfill)
+start     vb post ─▶ message.posted ─▶ sync: start ─▶ receipt: thread.synced ─▶ Slack (root)
 ```
 
 Each platform takes one sync function, which board calls for every event in
@@ -116,15 +116,12 @@ Slack, `'owner/repo'` for GitHub, a team key (`'ENG'`) for Linear.
    a function of your own at the top gets every channel). The function decides
    whether it lands. Everything else is
    dropped at the webhook, even in channels the bot belongs to.
-4. **Threads start once,** when their root is posted, or when someone syncs
-   them by hand. A deploy that changes a function changes what it does from
-   then on: threads it started stay synced, and what reaches them is up to it.
-5. **Attaching.** `vb sync <id> <target>` attaches an existing thread. A channel
-   target gets the root and a backfill of every reply, in order. A thread target
-   joins an existing external thread and receives only what's written after.
-6. **Grouping.** Each adapter decides which board thread an external thread
+4. **Threads start once,** when their root is posted. A deploy that changes a
+   function changes what it does from then on: threads it started stay synced,
+   and what reaches them is up to it.
+5. **Grouping.** Each adapter decides which board thread an external thread
    belongs to. GitHub's inline review threads land in their PR's thread.
-7. **Reply targets.** A reply to a message that came from a platform sub-thread
+6. **Reply targets.** A reply to a message that came from a platform sub-thread
    (a GitHub review thread) goes into that sub-thread there. Everywhere else it
    goes into the main thread as written. board adds no quote of the message it
    answers; to quote it, write the quote into the reply.
@@ -205,17 +202,10 @@ Only the project's own sync links its copies, since it has the platform's app.
 
 ## Targets
 
-A target is `<key>:<channel or thread>`. A channel target starts a new thread
-there; a thread target joins one. Slack channels also resolve by name:
+A target is where a board thread is synced, as `<key>:<channel or thread>`:
+`slack:C0123ABCDEF`, `github:acme/www:123`.
 
-```bash
-# in a terminal:
-vb post incidents "checkout is down" --sync slack:#incidents   # start the thread in Slack too
-vb sync 812 slack:#incidents                                   # escalate an existing thread, with its replies
-vb sync 812 github:acme/www:123                                # join PR #123's conversation
-```
-
-`vb sync 812` with no target says where the thread is: each target, and the
+`vb sync 812` says where the thread is: each target, and the
 platform's link to #812's copy there. `vb read <link>` goes the other way, from
 a Slack permalink or a GitHub PR, issue, or comment to the board thread it's
 synced with. Both answer from sync's records, never from the platform, and only
@@ -238,8 +228,7 @@ registered beside the team's) looks the IDs up under each of them, since any
 may have synced it. See [Providers](./06-providers.md#links).
 
 `--no-sync` keeps a message on the board: a root with it starts no threads in
-mirrored channels, and a reply with it isn't delivered. `--sync` and `--no-sync`
-together are a usage error. A handle's `post` takes `sync: [...]` and
+mirrored channels, and a reply with it isn't delivered. A handle's `post` takes
 `noSync: true`; see the [handle reference](../04-reference/02-board.md).
 
 ## Set up webhooks

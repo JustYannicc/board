@@ -92,13 +92,17 @@ describe('chatSdk() on a real adapter, with no hooks', () => {
   })
 
   it('keeps a new board root on the board, since a group is one conversation', async () => {
-    const { api, board } = await setup({ [String(GROUP)]: 'support' })
+    const { api, board, say } = await setup({ [String(GROUP)]: 'support' })
     const julian = caller(board.fetch, await personToken(), {})
-    const { body } = await julian('POST', '/messages', { channel: 'support', text: 'board only' })
+    await julian('POST', '/messages', { channel: 'support', text: 'board only' })
 
-    const attach = await julian('POST', `/messages/${body.message.id}/sync`, { target: `telegram:${GROUP}` })
-    expect(attach.status).toBe(400)
-    expect(api.sent()).toEqual([])
+    // A thread the group starts, after it: once a reply there is out, the root has had its turn.
+    await say(10, 'export is broken')
+    await vi.waitFor(async () => expect(await read(julian, 'support')).toHaveLength(2))
+    const theirs = (await read(julian, 'support')).find((message) => message.text === 'export is broken')!
+    await julian('POST', '/messages', { re: theirs.id, text: 'looking into it' })
+    await vi.waitFor(() => expect(api.sent()).toHaveLength(1))
+    expect(api.sent()).toEqual([{ chat: String(GROUP), text: expect.stringMatching(/looking into it/) }])
   })
 
   it('knows a reaction by its webhook: a redelivery is the same reaction, a re-add is another', async () => {

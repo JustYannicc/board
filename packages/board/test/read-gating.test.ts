@@ -7,7 +7,7 @@ import { board as mount, type Middleware } from '../src/server/index.ts'
 import type { GrantInput } from '../src/api/routes.ts'
 import { slack } from '../src/sync/slack.ts'
 import { channels } from '../src/sync/fn.ts'
-import { BOARD_URL, caller, deploymentToken, personToken, PROJECT_ID, TEAM_ID, testBoard, workflowToken } from './harness.ts'
+import { BOARD_URL, caller, deploymentToken, personToken, PROJECT_ID, syncThread, TEAM_ID, testBoard, workflowToken } from './harness.ts'
 import { fakePlatform } from './sync-fixtures.ts'
 import { fakeQueue } from './queue.ts'
 
@@ -348,12 +348,11 @@ describe('sync', () => {
   it('can’t take over a platform thread another thread is synced with', async () => {
     const { webhook, julian, root, ci } = await mirrored()
     const tap = (await ci('POST', '/messages', { channel: 'ci/x', text: 'tap' })).body.message.id
-    const taken = await ci('POST', `/messages/${tap}/sync`, { target: 'slack:C1:100' })
+    const taken = await syncThread(ci, tap, 'slack:C1:100')
     expect(taken).toMatchObject({ status: 409, body: { error: { code: 'already_synced', message: 'slack:C1:100 is already synced with another thread' } } })
-    expect((await ci('POST', '/messages', { channel: 'ci/y', text: 'tap', sync: ['slack:C1:100'] })).status).toBe(409)
     // Someone who reads that thread learns which it is.
     const mine = (await julian('POST', '/messages', { channel: 'dev', text: 'mine' })).body.message.id
-    expect((await julian('POST', `/messages/${mine}/sync`, { target: 'slack:C1:100' })).body.error.message).toBe(`slack:C1:100 is already synced with #${root.id}`)
+    expect((await syncThread(julian, mine, 'slack:C1:100')).body.error.message).toBe(`slack:C1:100 is already synced with #${root.id}`)
 
     await webhook({ type: 'message', threadId: 'slack:C1:100', id: '101', text: 'the secret reply', user: 'U_ADA' })
     await vi.waitFor(async () => expect((await julian('GET', `/messages/${root.id}`)).body.replies.map((r: { text: string }) => r.text)).toEqual(['the secret reply']))
@@ -362,7 +361,7 @@ describe('sync', () => {
 
   it('doesn’t tell a caller that reads one channel where other threads sync', async () => {
     const { julian, root, ci } = await mirrored()
-    expect((await julian('POST', `/messages/${root.id}/sync`, { target: 'slack:C9:900.1' })).body).toMatchObject({ attached: true })
+    expect((await syncThread(julian, root.id, 'slack:C9:900.1')).body).toMatchObject({ attached: true })
     const all = (await julian('GET', '/events?after=0&all=1')).body.events.map((event: { type: string }) => event.type)
     expect(all).toContain('thread.synced')
     await ci('POST', '/messages', { channel: 'ci/x', text: 'build' })
@@ -370,11 +369,11 @@ describe('sync', () => {
     expect(events.map((event: { type: string }) => event.type)).toEqual(['message.posted'])
   })
 
-  it('still attaches a thread to one no thread has', async () => {
+  it('still syncs a thread with one no thread has', async () => {
     const { ci } = await mirrored()
     const tap = (await ci('POST', '/messages', { channel: 'ci/x', text: 'build' })).body.message.id
-    expect((await ci('POST', `/messages/${tap}/sync`, { target: 'slack:C9:900.1' })).body).toEqual({ target: 'slack:C9:900.1', attached: true })
-    expect((await ci('POST', `/messages/${tap}/sync`, { target: 'slack:C9:900.1' })).body).toEqual({ target: 'slack:C9:900.1', attached: false })
+    expect((await syncThread(ci, tap, 'slack:C9:900.1')).body).toEqual({ ok: true, attached: true })
+    expect((await syncThread(ci, tap, 'slack:C9:900.1')).body).toEqual({ ok: true, attached: false })
   })
 })
 

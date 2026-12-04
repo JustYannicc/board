@@ -12,7 +12,7 @@ import { memory } from 'experimental-a2/store-memory'
 import { boardContract } from '../src/contract/contract.ts'
 import { github, repos, type GitHubEvent } from '../src/sync/github.ts'
 import type { MountOptions } from './harness.ts'
-import { BOARD_URL, caller, deploymentToken, personToken, testBoard } from './harness.ts'
+import { BOARD_URL, caller, deploymentToken, personToken, syncThread, testBoard } from './harness.ts'
 import { memory as boardMemory } from '../src/store/memory.ts'
 import type { MessageTables } from '../src/store/types.ts'
 import { VERCEL_BUILDING } from './vercel-fixtures.ts'
@@ -226,9 +226,9 @@ describe('sync', () => {
     const { board, webhook } = setup({ store: { ...store, tables } })
     const julian = caller(board.fetch, await personToken(), {})
     const { body: root } = await julian('POST', '/messages', { channel: 'firehose', text: 'incident', noSync: true })
-    expect((await julian('POST', `/messages/${root.message.id}/sync`, { target: 'slack:C9:900.1' })).status).toBe(200)
+    expect((await syncThread(julian, root.message.id, 'slack:C9:900.1')).status).toBe(200)
 
-    // C9 isn't mapped: only the request that synced the thread lets its replies in.
+    // C9 isn't mapped: only the receipt that synced the thread lets its replies in.
     await webhook('slack', { type: 'message', threadId: 'slack:C9:900.1', id: '900.2', text: 'on it', user: 'U_ADA' })
     await vi.waitFor(async () => {
       const { body } = await julian('GET', `/messages/${root.message.id}`)
@@ -738,7 +738,7 @@ describe('sync', () => {
     await webhook('slack', { type: 'message', threadId: 'slack:C1:200', id: '200', text: 'bug', user: 'U_ADA' })
     await vi.waitFor(async () => expect(await read(julian, 'firehose')).toHaveLength(1))
     const [root] = await read(julian, 'firehose')
-    await julian('POST', `/messages/${root!.id}/sync`, { target: 'github:vercel/board:12' })
+    await syncThread(julian, root!.id, 'github:vercel/board:12')
 
     const typed = await julian('POST', `/messages/${root!.id}/typing`, {})
     expect(typed).toMatchObject({ status: 200, body: { targets: ['slack:C1:200', 'github:vercel/board:12'] } })
@@ -882,7 +882,7 @@ describe('sync', () => {
     })
 
     // Another workflow by the same name passing, or another PR this thread joined passing or moving on, leaves it.
-    await julian('POST', `/messages/${root!.id}/sync`, { target: 'github:vercel/board:8' })
+    await syncThread(julian, root!.id, 'github:vercel/board:8')
     await send('workflow_run', run('success', 'aaaaaaa1', { path: '.github/workflows/lint.yml' }), 'ci-other-workflow')
     await send('workflow_run', run('success', 'ccccccc3', { number: 8 }), 'ci-other-pr')
     await send('pull_request', pr('synchronize', 'ddddddd4', 8), 'ci-other-pr-pushed')
@@ -1002,7 +1002,7 @@ describe('sync', () => {
     await vi.waitFor(async () => expect(await read(julian, 'prs')).toHaveLength(1))
     const [root] = await read(julian, 'prs')
     // The same thread is also PR #2's conversation.
-    await julian('POST', `/messages/${root!.id}/sync`, { target: 'github:vercel/board:2' })
+    await syncThread(julian, root!.id, 'github:vercel/board:2')
     await webhook('github', { type: 'message', threadId: 'github:vercel/board:2', id: 'c2', text: 'on #2', user: '43' })
     await vi.waitFor(async () => expect((await julian('GET', `/messages/${root!.id}`)).body.replies.map((m: { text: string }) => m.text)).toEqual(['on #2']))
     await webhook('github', { action: 'edited', repository, sender, pull_request: pr(2, 'Second, renamed'), changes: { title: { from: 'Second' } } }, { 'x-github-event': 'pull_request', 'x-github-delivery': 'joined-retitle' })
@@ -1241,7 +1241,7 @@ describe('sync', () => {
     expect(JSON.parse(s.posts[0]!.text).markdown).toContain('Ready for another look')
 
     // A backfill leaves it out too.
-    await julian('POST', `/messages/${(await read(julian, 'prs'))[0]!.id}/sync`, { target: 'slack:C1' })
+    await syncThread(julian, (await read(julian, 'prs'))[0]!.id, 'slack:C1')
     await vi.waitFor(() => expect(s.channelPosts).toHaveLength(2))
     await vi.waitFor(() => expect(s.posts).toHaveLength(2))
     expect(s.posts.map((p) => p.text).join('\n')).not.toContain('Fixed in abc123')
@@ -1655,38 +1655,18 @@ describe('sync', () => {
     expect(lookupByEmail).not.toHaveBeenCalled()
   })
 
-  it('attaches an existing thread to a new target and backfills it', async () => {
+  it('backfills a thread that starts in a channel after its replies, and starts it there once', async () => {
     const { board, s } = setup()
     const julian = caller(board.fetch, await personToken())
     const { body } = await julian('POST', '/messages', { channel: 'deploys', text: 'rollback in progress' })
     await julian('POST', '/messages', { re: body.message.id, text: 'db restored' })
-    const attached = await julian('POST', `/messages/${body.message.id}/sync`, { target: 'slack:C9' })
-    expect(attached.body).toEqual({ target: 'slack:C9', attached: true })
+    const started = await syncThread(julian, body.message.id, 'slack:C9')
+    expect(started.body).toEqual({ ok: true, attached: true })
     await vi.waitFor(() => expect(s.posts).toHaveLength(1))
     expect(s.channelPosts.map((p) => p.channelId)).toEqual(['slack:C9'])
     expect(s.posts[0]!.text).toContain('db restored')
-    const again = await julian('POST', `/messages/${body.message.id}/sync`, { target: 'slack:C9' })
+    const again = await syncThread(julian, body.message.id, 'slack:C9')
     expect(again.body.attached).toBe(false)
-  })
-
-  it('asks the backend whether a caller may sync a thread before it looks a target up on Slack', async () => {
-    const list = vi.fn(async () => ({ channels: [{ id: 'C9', name: 'leak', is_member: true }] }))
-    const slackClient = { conversations: { list, info: async () => ({}), join: async () => ({}) }, users: { info: async () => ({}) } }
-    const s = fakePlatform('slack', withSlackClient(slackClient, false))
-    const board = testBoard({
-      sync: { slack: slack({ adapter: s.adapter, client: async () => slackClient as never }, channels({ C1: 'firehose' })) },
-    })
-    // Marketing's production deployments may read and post in feedback.
-    await board.createGrant({ principals: [{ kind: 'project', project: 'prj_marketing', environments: ['production'] }], can: { feedback: ['read', 'post'] } })
-    const front = caller(board.fetch, await deploymentToken())
-    const { body } = await front('POST', '/messages', { channel: 'feedback', text: 'checkout is slow' })
-    const denied = await front('POST', `/messages/${body.message.id}/sync`, { target: 'slack:#leak' })
-    expect(denied).toMatchObject({ status: 403, body: { error: { message: "this token can't sync in feedback" } } })
-    expect(list).not.toHaveBeenCalled()
-    // Julian may, so his target goes to Slack to resolve.
-    const julian = caller(board.fetch, await personToken())
-    expect((await julian('POST', `/messages/${body.message.id}/sync`, { target: 'slack:#leak' })).body).toEqual({ target: 'slack:C9', attached: true })
-    expect(list).toHaveBeenCalled()
   })
 
   it("does nothing on Slack, and writes nothing, for a request before the backend lets it do what it asks", async () => {
@@ -1716,14 +1696,13 @@ describe('sync', () => {
     const text = 'cc @[ada@vercel.com]'
     const attempts = [
       // No one: a 401 before anything else.
-      [anyone, 'POST', '/messages', { channel: 'firehose', text, sync: ['slack:#general'] }, 401],
+      [anyone, 'POST', '/messages', { channel: 'firehose', text }, 401],
       [anyone, 'POST', `/messages/${root.id}/edit`, { text }, 401],
       [anyone, 'POST', '/schedules', { channel: 'firehose', text, in: '1h' }, 401],
       [anyone, 'GET', '/inbox/slack?channel=%23general', undefined, 401],
       // Someone who may post only in feedback.
-      [front, 'POST', '/messages', { channel: 'firehose', text, sync: ['slack:#general'] }, 403],
+      [front, 'POST', '/messages', { channel: 'firehose', text }, 403],
       [front, 'POST', '/messages', { re: root.id, text }, 404],
-      [front, 'POST', '/messages', { channel: 'feedback', text: 'checkout is slow', sync: ['slack:#general'] }, 403],
       [front, 'POST', `/messages/${root.id}/edit`, { text }, 404],
       [front, 'POST', '/schedules', { channel: 'firehose', text, in: '1h' }, 403],
       [front, 'GET', '/inbox/slack?channel=%23general', undefined, 403],
@@ -1737,10 +1716,10 @@ describe('sync', () => {
     const file = new ReadableStream({ pull: (controller) => ((pulled = true), controller.enqueue(new Uint8Array(8)), controller.close()) }, { highWaterMark: 0 })
     const upload = await board.fetch(new Request(`${BOARD_URL}/attachments`, { method: 'POST', body: file, duplex: 'half', headers: { 'content-type': 'image/png' } } as RequestInit))
     expect([upload.status, pulled]).toEqual([401, false])
-    // Julian may: his post's target goes to Slack to resolve.
-    const posted = await julian('POST', '/messages', { channel: 'firehose', text, sync: ['slack:#general'] })
-    expect([posted.status, posted.body.message.text]).toEqual([201, text])
-    expect(conversations.join).not.toHaveBeenCalled()
+    // Julian may: his post lands, and Slack is asked who it mentions.
+    const posted = await julian('POST', '/messages', { channel: 'firehose', text })
+    expect(posted.status).toBe(201)
+    await vi.waitFor(() => expect(lookupByEmail).toHaveBeenCalled())
   })
 
   it('skips a Slack channel name that does not resolve, and syncs the rest', async () => {
@@ -2326,9 +2305,6 @@ describe('provider callbacks', () => {
     await vi.waitFor(() => expect(p.posts).toHaveLength(1))
     expect(p.posts[0]!.threadId).toBe(thread)
     expect(p.posts[0]!.text).toContain('proof.png')
-    const other = await call('POST', '/messages', { channel: 'other', text: 'attach by alias' })
-    expect((await call('POST', `/messages/${other.body.message.id}/sync`, { target: 'tickets:inbox' })).body.attached).toBe(true)
-    await vi.waitFor(() => expect(p.channelPosts).toHaveLength(2))
     expect(provider.platform).toBe('opaque')
   })
 })
@@ -2337,12 +2313,12 @@ describe('a thread that stays on the board, and a platform thread one board thre
   it("never sends a `noSync` thread to a platform it's synced with: not its root, nor what's said in it", async () => {
     const { board, s } = setup()
     const julian = caller(board.fetch, await personToken(), {})
-    // Two board-only threads synced by hand: one with a Slack channel, whose sync would backfill it,
+    // Two board-only threads a receipt syncs: one with a Slack channel, whose sync would backfill it,
     // and one with a Slack thread, which would get its replies.
     const { body: a } = await julian('POST', '/messages', { channel: 'firehose', text: 'the key is hunter2', noSync: true })
     const { body: b } = await julian('POST', '/messages', { channel: 'firehose', text: 'board only', noSync: true })
-    expect((await julian('POST', `/messages/${a.message.id}/sync`, { target: 'slack:C9' })).status).toBe(200)
-    expect((await julian('POST', `/messages/${b.message.id}/sync`, { target: 'slack:C9:900.1' })).status).toBe(200)
+    expect((await syncThread(julian, a.message.id, 'slack:C9')).status).toBe(200)
+    expect((await syncThread(julian, b.message.id, 'slack:C9:900.1')).status).toBe(200)
     await julian('POST', '/messages', { re: b.message.id, text: 'hunter2 again' })
     // A thread that does sync, after them: once it's there, they've had their turn.
     await julian('POST', '/messages', { channel: 'firehose', text: 'shared' })
@@ -2357,7 +2333,7 @@ describe('a thread that stays on the board, and a platform thread one board thre
     const { board, webhook } = setup()
     const julian = caller(board.fetch, await personToken(), {})
     const roots = await Promise.all(['one', 'two'].map(async (text) => (await julian('POST', '/messages', { channel: 'incidents', text })).body.message.id as number))
-    const tries = await Promise.all(roots.map((id) => julian('POST', `/messages/${id}/sync`, { target: 'slack:C9:900.1' })))
+    const tries = await Promise.all(roots.map((id) => syncThread(julian, id, 'slack:C9:900.1')))
     expect(tries.map((tried) => tried.status).sort()).toEqual([200, 409])
     const winner = roots[tries.findIndex((tried) => tried.status === 200)]!
     // What Slack says there lands in the thread that took it, and only there.
@@ -2366,20 +2342,12 @@ describe('a thread that stays on the board, and a platform thread one board thre
     for (const id of roots) expect((await julian('GET', `/messages/${id}/sync`)).body.targets.length).toBe(id === winner ? 1 : 0)
   })
 
-  it('lets only one of two posts that start with a Slack thread at once take it', async () => {
-    const { board } = setup()
-    const julian = caller(board.fetch, await personToken(), {})
-    const tries = await Promise.all(['one', 'two'].map((text) => julian('POST', '/messages', { channel: 'incidents', text, sync: ['slack:C9:900.1'] })))
-    expect(tries.map((tried) => tried.status).sort()).toEqual([201, 409])
-    expect(tries.find((tried) => tried.status === 409)!.body.error.code).toBe('already_synced')
-  })
-
   it('keeps a Slack thread with the board thread that took it first, whatever a later claim in the log says', async () => {
     const { board, webhook } = setup()
     const julian = caller(board.fetch, await personToken(), {})
     const { body: first } = await julian('POST', '/messages', { channel: 'incidents', text: 'first', id: 'first' })
     const { body: second } = await julian('POST', '/messages', { channel: 'incidents', text: 'second', id: 'second' })
-    expect((await julian('POST', `/messages/${first.message.id}/sync`, { target: 'slack:C9:900.1' })).status).toBe(200)
+    expect((await syncThread(julian, first.message.id, 'slack:C9:900.1')).status).toBe(200)
     // A second claim the log holds, as one that raced the first before writes refused it would.
     await board.session.append({ type: 'thread.synced', payload: { thread: 'second', target: 'slack:C9:900.1', kind: 'thread', cause: 'request', by: first.message.by } })
     await webhook('slack', { type: 'message', threadId: 'slack:C9:900.1', id: '900.2', text: 'on it', user: 'U_ADA' })

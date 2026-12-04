@@ -6,8 +6,8 @@ import { VERSION } from '../version.ts'
 import type { BackendRoute } from './backend.ts'
 import { badRequest, HttpError } from './errors.ts'
 
-/** board()'s own routes: the files it serves, and sync's, which run where board() does. */
-export const BOARD_ROUTES = ['avatar', 'openapi', 'webhook', 'sync'] as const
+/** board()'s own routes: the files it serves, and a sync entry's webhook, which runs where board() does. */
+export const BOARD_ROUTES = ['avatar', 'openapi', 'webhook'] as const
 export type BoardRoute = (typeof BOARD_ROUTES)[number]
 
 /** What a request is for: one of board()'s own routes, a protocol method, or one of the backend's routes. */

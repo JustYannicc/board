@@ -3,7 +3,7 @@ import { fakePlatform, withSlackClient } from './sync-fixtures.ts'
 import { slack, type SlackEvent } from '../src/sync/slack.ts'
 import { github, repos } from '../src/sync/github.ts'
 import { channels, into, mirror, render, routesOf, type Sync, type SyncFn } from '../src/sync/fn.ts'
-import { BOARD_URL, caller, personToken, testBoard } from './harness.ts'
+import { BOARD_URL, caller, personToken, syncThread, testBoard } from './harness.ts'
 
 type Read = { id: number; text: string; re: number | null }
 
@@ -85,9 +85,9 @@ describe('sync functions', () => {
     expect(await inbox('C1')).toHaveLength(1)
     expect(await inbox('C9')).toEqual([])
 
-    // A thread synced by hand outside its channels comes in, both ways.
+    // A thread synced outside its channels comes in, both ways.
     const [root] = await read(julian, 'firehose')
-    await julian('POST', `/messages/${root!.id}/sync`, { target: 'slack:C9:900' })
+    await syncThread(julian, root!.id, 'slack:C9:900')
     await webhook('slack', { type: 'message', threadId: 'slack:C9:900', id: '901', text: 'joined', user: 'U_ADA' })
     await vi.waitFor(async () => expect((await julian('GET', `/messages/${root!.id}`)).body.replies.map((reply: Read) => reply.text)).toEqual(['joined']))
     expect(await inbox('C9')).toHaveLength(1)
@@ -143,9 +143,9 @@ describe('sync functions', () => {
       await board.skipHold(board.servers[0]!, 'board')
       await board.servers[0]!.drain('board')
     }
-    // A thread synced by hand to a Slack thread in #support, whose rule is to send nothing back.
+    // A thread synced with a Slack thread in #support, whose rule is to send nothing back.
     const root = (await julian('POST', '/messages', { channel: 'support', text: 'refund issued' })).body.message
-    await julian('POST', `/messages/${root.id}/sync`, { target: 'slack:C9:900.1' })
+    await syncThread(julian, root.id, 'slack:C9:900.1')
     const reply = (await julian('POST', '/messages', { re: root.id, text: 'stays on the board' })).body.message
     await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining("couldn't resolve #support")))
     const asked = conversations.list.mock.calls.length
@@ -192,7 +192,7 @@ describe('sync functions', () => {
     error.mockRestore()
   })
 
-  it("still keeps what comes in on a thread synced by hand while a channel name can't be checked", async () => {
+  it("still keeps what comes in on a thread synced outside the map while a channel name can't be checked", async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     let listing = false
     const conversations = {
@@ -207,7 +207,7 @@ describe('sync functions', () => {
     const board = testBoard({ sync: { slack: slack({ adapter: s.adapter, client: async () => ({ conversations }) as never }, channels({ '#support': into('support') })) } })
     const julian = caller(board.fetch, await personToken())
     const root = (await julian('POST', '/messages', { channel: 'random', text: 'deploy is out' })).body.message
-    await julian('POST', `/messages/${root.id}/sync`, { target: 'slack:C7:700.1' })
+    await syncThread(julian, root.id, 'slack:C7:700.1')
     const event = { type: 'message', threadId: 'slack:C7:700.1', id: '701', text: 'looks good', user: 'U_ADA' }
     expect((await webhookOf(board)('slack', event)).ok).toBe(true)
     expect((await julian('GET', '/inbox/slack?channel=C7')).body.events).toHaveLength(1)
@@ -238,7 +238,7 @@ describe('sync functions', () => {
     await expect(keeps(channels({ C1: 'one', '#two': 'two' }), 'C9', failing('#two'))).rejects.toBe(down)
     expect(await keeps(channels({ C1: 'one', '#two': 'two' }), 'C1', failing('#two'))).toBe(true)
 
-    // A thread synced by hand in another channel goes on; one in the failed key's channel waits.
+    // A thread synced in another channel goes on; one in the failed key's channel waits.
     const imported: (string | undefined)[] = []
     const inbound = (channel: string) => ({ direction: 'in', channel, resolve: failing('C2'), import: async (to?: string) => void imported.push(to) }) as never
     await expect(byId(inbound('C2'))).rejects.toBe(down)
@@ -254,14 +254,14 @@ describe('sync functions', () => {
       if (types.includes('private_channel')) throw missingScope
       return { channels: [] }
     } },
-  ])("keeps a thread synced by hand going when a channel the map names $why", async ({ list }) => {
+  ])("keeps a thread synced outside the map going when a channel the map names $why", async ({ list }) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const conversations = { list: vi.fn(list), info: vi.fn(async () => ({ channel: { id: 'C9', is_member: true } })), join: vi.fn() }
     const s = fakePlatform('slack', withSlackClient({ conversations }, false))
     const board = testBoard({ sync: { slack: slack({ adapter: s.adapter, client: async () => ({ conversations }) as never }, channels({ '#missing': into('support') })) } })
     const julian = caller(board.fetch, await personToken())
     const root = (await julian('POST', '/messages', { channel: 'random', text: 'deploy is out' })).body.message
-    await julian('POST', `/messages/${root.id}/sync`, { target: 'slack:C9:900.1' })
+    await syncThread(julian, root.id, 'slack:C9:900.1')
     await julian('POST', '/messages', { re: root.id, text: 'rolling back' })
     await vi.waitFor(() => expect(s.posts.map((post) => post.threadId)).toEqual(['slack:C9:900.1']))
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('skipping #missing'))

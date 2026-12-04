@@ -4,14 +4,13 @@ import type { Link, Origin } from '../contract/external.ts'
 import { actorsReducer, channelsReducer } from '../contract/reducers.ts'
 import { foldMessages, type Actor, type ActorsState, type Channel, type Message, type MessagesState, type Task } from '../contract/folds.ts'
 import { own } from '../contract/own.ts'
-import { channelOf, isThreadTarget } from '../contract/external.ts'
 import { EDITED_HOLD, type Attachment, type Author, type Labels } from '../contract/schemas.ts'
 import { platformProfile } from '../contract/profiles.ts'
 import { wroteAs, type Granted } from './auth.ts'
 import { authorize, FULL_ACCESS, type Access, type Permission, type Proof } from './access.ts'
 import { actorSeen, ownedActor } from './actors.ts'
 import { replaceMentions } from '../contract/mentions.ts'
-import { syncTarget, type SyncTarget } from './targets.ts'
+import type { SyncTarget } from './targets.ts'
 import type { BoardSession } from './a2.ts'
 import type { BoardReads } from './reads.ts'
 import { badRequest, duplicateId, forbidden, HttpError, notFound } from './errors.ts'
@@ -20,7 +19,7 @@ import type { MessageView } from '../api/routes.ts'
 import type { WriteSource } from './middleware.ts'
 import type { Via, WriteOrigin } from './origin.ts'
 
-export { syncTarget, type SyncTarget }
+export type { SyncTarget }
 
 import type { Identity } from './backend.ts'
 export type { Identity }
@@ -145,11 +144,11 @@ export async function authorizeOwn(
 }
 
 /**
- * What a post was proved for: `post` where it lands, and `label` and `sync`
- * when it carries them. A reply's also carry the message it answers, as the
- * board looked it up.
+ * What a post was proved for: `post` where it lands, and `label` when it
+ * carries labels. A reply's also carry the message it answers, as the board
+ * looked it up.
  */
-export type PostProofs = { post: Proof<'post'>; label?: Proof<'label'>; sync?: Proof<'sync'>; re?: Message }
+export type PostProofs = { post: Proof<'post'>; label?: Proof<'label'>; re?: Message }
 
 const hasLabels = (labels: Labels | undefined) => Object.keys(labels ?? {}).length > 0
 
@@ -162,7 +161,7 @@ const hasLabels = (labels: Labels | undefined) => Object.keys(labels ?? {}).leng
 export async function authorizePost(
   ctx: WriteContext,
   access: Access,
-  input: { channel?: string | undefined; re?: number | undefined; labels?: Labels | undefined; sync?: readonly unknown[] | undefined },
+  input: { channel?: string | undefined; re?: number | undefined; labels?: Labels | undefined },
 ): Promise<PostProofs> {
   let channel: string
   let re: Message | undefined
@@ -177,7 +176,6 @@ export async function authorizePost(
     post: authorize(access, 'post', channel),
     ...(re ? { re } : {}),
     ...(hasLabels(input.labels) ? { label: authorize(access, 'label', channel) } : {}),
-    ...(input.sync?.length ? { sync: authorize(access, 'sync', channel) } : {}),
   }
 }
 
@@ -206,8 +204,6 @@ export type PostInput = WriteOrigin & {
   labels?: Labels | undefined
   noSync?: boolean | undefined
   id?: string | undefined
-  /** Targets the new thread starts with, as the board that syncs them resolved them; a plain one's kind goes by its shape. */
-  sync?: (string | SyncTarget)[] | undefined
   origin?: Origin | null
   from?: string | null
   /** Files the board stored, as it recorded them. */
@@ -252,18 +248,14 @@ export async function writePost(ctx: WriteContext, input: PostInput): Promise<Me
     replyTo = target.id === re ? null : target.id
     channel = target.channel
     thread = target.thread
-    if (input.sync?.length)
-      throw badRequest('sync attaches whole threads: use `board sync <id> <target>`')
   } else {
     if (!channel) throw badRequest('a post needs a channel')
-    if (input.noSync && input.sync?.length) throw badRequest('`noSync` and `sync` contradict each other')
     if (input.after !== undefined) throw badRequest('`after` is for replies', 'invalid_after')
     thread = id!
   }
   if (input.with && re !== null) throw new Error('only a new thread is posted with more: a reply has no task to be')
   spend(input.proofs.post, 'post', { channel })
   if (hasLabels(input.labels)) spend(input.proofs.label, 'label', { channel })
-  if (input.sync?.length) spend(input.proofs.sync, 'sync', { channel })
 
   // A retry of a write that landed (only a caller's own ID can be one): what's on the board
   // stands, whatever its `after` says now.
@@ -331,23 +323,7 @@ async function commitPost(
   const { identity } = input
   const { channel, re, replyTo, thread, id, sent } = placed
   const { state: actors } = await ctx.session.state(actorsReducer)
-  // The targets it asks for.
-  const targets: { target: string; kind: 'channel' | 'thread'; cause: 'request' }[] = []
-  if (re === null) {
-    for (const requested of input.sync ?? []) {
-      const target = syncTarget(requested)
-      if (!targets.some((t) => t.target === target.target)) targets.push({ ...target, cause: 'request' })
-    }
-  }
-
   const seen = seenFor(identity, actors)
-  const synced = await Promise.all(
-    targets.map(async ({ target, kind, cause }) => ({
-      type: 'thread.synced' as const,
-      id: await derivedId('board', thread, 'sync', target),
-      payload: { thread, target, kind, cause, by: identity.author },
-    })),
-  )
   const events: Events = [
     ...(seen ? [seen] : []),
     ...metBy(input.introduces, actors, identity.actor.id),
@@ -372,7 +348,6 @@ async function commitPost(
         ...(input.importedBy !== undefined ? { importedBy: input.importedBy } : {}),
       },
     },
-    ...synced,
   ]
   let rows: Awaited<ReturnType<BoardSession['append']>>
   try {
@@ -382,17 +357,12 @@ async function commitPost(
       const before = events.findIndex((event) => event.type === 'message.posted')
       rows = await appendFrom(ctx, async () => {
         const { position, events: more } = await along()
-        // As of the same index the batch is conditioned on: see `unclaimedAt`.
-        for (const target of targets) await unclaimed(ctx, target, thread, identity.principal.access)
         const came = more({ id: position + 1 + before, thread })
         // The post says how many came with it, so a replay tells its own append from what was written since.
         const batch = events.map((event) => (event.type === 'message.posted' ? { ...event, payload: { ...event.payload, along: came.length } } : event)) as Events
         return { position, events: [...batch, ...came] }
       })
-    } else if (targets.some((target) => target.kind === 'thread'))
-      // A thread it claims must still be unclaimed as the append lands: two posts can't both take one.
-      rows = await appendWhile(ctx, unclaimedAt(ctx, targets, thread, identity.principal.access), events)
-    else rows = input.after === undefined || re === null ? await ctx.session.append(...events) : await appendWhile(ctx, nothingAfter(ctx, re, input.after), events)
+    } else rows = input.after === undefined || re === null ? await ctx.session.append(...events) : await appendWhile(ctx, nothingAfter(ctx, re, input.after), events)
   } catch (error) {
     // The same request sent twice at once: what came after `after`, or took its ID, may be the other one.
     const twice = (error instanceof HttpError && error.code === 'newer_message') || (input.with !== undefined && duplicateEvent(error))
@@ -557,17 +527,6 @@ async function unclaimed(ctx: WriteContext, target: SyncTarget, thread: string, 
   const synced = await ctx.reads.tables.syncOf(owner)
   const which = synced && access.readable(synced.channel) ? `#${synced.root}` : 'another thread'
   throw new HttpError(409, 'already_synced', `${target.target} is already synced with ${which}`)
-}
-
-/**
- * An append's condition that none of `targets` is another thread's, as `unclaimed` refuses: it
- * returns the index its reads reflect at least, so the append lands only if nothing, another
- * claim included, landed since.
- */
-const unclaimedAt = (ctx: WriteContext, targets: readonly SyncTarget[], thread: string, access: Access) => async () => {
-  const position = await ctx.reads.tables.position()
-  for (const target of targets) await unclaimed(ctx, target, thread, access)
-  return position
 }
 
 /**
@@ -874,8 +833,9 @@ const labelsAre = (ctx: WriteContext, id: number, expected: Record<string, strin
 }
 
 /**
- * Syncs a message's thread with a target, resolved by the sync that delivers it. Attaching twice
- * is a no-op; a platform thread another board thread is synced with is a 409.
+ * Syncs a message's thread with a target, resolved by the sync that delivers it, as its receipt
+ * says. A second one for the same target is a no-op; a platform thread another board thread is
+ * synced with is a 409.
  */
 export async function writeAttach(
   ctx: WriteContext,
@@ -888,7 +848,7 @@ export async function writeAttach(
     id: await derivedId('board', message.thread, 'sync', target),
     payload: { thread: message.thread, target, kind, cause: input.cause, by: input.identity.author },
   }
-  // Only while no other thread has claimed it since it looked: two attaches can't both take one.
+  // Only while no other thread has claimed it since it looked: two receipts can't both take one.
   const rows = await appendFrom(ctx, async () => {
     const position = await ctx.reads.tables.position()
     if ((await ctx.reads.tables.syncOf(message.thread))?.targets.includes(target)) return { position, events: [] }

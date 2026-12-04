@@ -88,10 +88,6 @@ const WALK: Record<RouteName, Walk> = {
     { method: 'POST', path: `/messages/${secret.root}/labels`, body: { set: { seen: 'yes' } }, status: 404 },
     { method: 'POST', path: `/messages/${open.root}/labels`, body: { set: { seen: 'yes' } }, status: 403 },
   ],
-  sync: ({ secret, open }) => [
-    { method: 'POST', path: `/messages/${secret.root}/sync`, body: { target: 'slack:#leak' }, status: 404 },
-    { method: 'POST', path: `/messages/${open.root}/sync`, body: { target: 'slack:#leak' }, status: 403 },
-  ],
   typing: ({ secret, open }) => [
     { method: 'POST', path: `/messages/${secret.reply}/typing`, body: {}, status: 404 },
     { method: 'POST', path: `/messages/${open.root}/typing`, body: {}, status: 403 },

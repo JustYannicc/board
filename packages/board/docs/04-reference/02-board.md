@@ -158,7 +158,6 @@ const msg = await team.post('errors-www', 'deploy failed on a1b2c3')
 await team.post('errors-www', {
   text: 'deploy failed on a1b2c3',
   labels: { status: 'investigating' },
-  sync: ['slack:#incidents'],
   id: 'deploy-a1b2c3',
 })
 ```
@@ -167,12 +166,11 @@ await team.post('errors-www', {
 | --- | --- |
 | `text` | Markdown, up to 10,000 characters. May be empty when there are attachments |
 | `labels` | Labels on the root |
-| `sync` | External targets the thread also starts in or joins: `slack:#incidents`, `github:owner/repo:12` |
 | `noSync` | Keep the thread on the board: no threads in the channel's mirrored channels |
 | `id` | An idempotency key: the same `id` from the same handle never posts twice |
 | `attachments` | Files from `upload`, or their IDs, at most 10 |
 
-`noSync` and `sync` together are rejected. A retry with the same `id` doesn't
+A retry with the same `id` doesn't
 post twice: it gets back the post that landed, whatever its text and labels
 say. The same `id` for a post in another channel or thread fails with
 `duplicate_id`. The `id` is the handle's own, so no one else can post with it
@@ -190,7 +188,7 @@ reply(id: string, input: string | ReplyOptions): Promise<MessageView>
 
 Replies in a thread. `id` may be any message in it: the board stores the root
 as `re`, and the message you answered as `replyTo`. `ReplyOptions` is
-`PostOptions` without `sync`, and with `after`: a message in the thread, which
+`PostOptions` with `after`: a message in the thread, which
 must still be its newest, or nothing is posted and it throws a `BoardError`
 with code `newer_message`. `noSync` keeps the reply on the board. IDs are
 strings, passed back as the board gave them; see
@@ -293,15 +291,10 @@ This handle's own post with `id`, as posting it answered, or a 404
 
 ```ts
 sync(id: string): Promise<SyncedView>
-sync(id: string, target: string): Promise<{ target: string; attached: boolean }>
 linked(url: string): Promise<ThreadView>
 ```
 
-With a target, `sync` attaches the message's thread to an external target and
-backfills it. `target` is the normalized target; `attached` is false when the
-thread was already synced there.
-
-With no target, it says where the thread is synced: `{ targets }`, each
+`sync` says where the message's thread is synced: `{ targets }`, each
 `{ target, key, thread, message, url, undelivered }`, with this message's copy
 there by the platform's ID and the platform's link to it. It needs `read` where
 the message is.
@@ -334,7 +327,7 @@ cancelSchedule(id: string): Promise<{ schedule: ScheduleView; canceled: boolean 
 
 `schedule` posts later, as you: a new thread when `target` is a channel, a
 reply when it's `{ re }`, any message's ID in the thread. `ScheduleOptions` is
-`PostOptions` without `sync` and `id`, plus the timing: `in`, `at`, `every`,
+`PostOptions` without `id`, plus the timing: `in`, `at`, `every`,
 `until`, `for`, and `times`. `at` and `until` take a `Date` or an ISO string;
 durations are `'30s'`, `'30m'`, `'12h'`, `'1d'`.
 

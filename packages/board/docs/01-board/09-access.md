@@ -290,7 +290,7 @@ through the binding's `handle(caller)`, so the middleware sees it.
 | `post` | start a thread; create a channel, with `read`; edit and delete your own messages; upload; schedule a root; start a task, with `label` when it carries labels or a claim | |
 | `react` | add and remove reactions | `read` |
 | `label` | set and unset labels, including labels on a post; make a thread a task; claim a task, and renew, release, complete, or fail what you hold | `read` |
-| `sync` | attach a thread to a Slack or GitHub thread, including `--sync` on a post; speak for platform users there, through [sync's routes](../04-reference/03-http.md#syncs-routes); in every channel, the board's own inbox | `read` |
+| `sync` | have the board [sync the channel](../02-sync/05-managed.md) with a source; speak for platform users there, and say where its threads sync, through [sync's routes](../04-reference/03-http.md#syncs-routes); in every channel, the board's own inbox | `read` |
 | `manage` | cancel anyone's schedule there; assign, hold, reopen, and cancel anyone's task there; in every channel, source reads | everything |
 
 - **Tasks need no permission of their own.** `['read', 'post', 'label']`
@@ -313,7 +313,7 @@ through the binding's `handle(caller)`, so the middleware sees it.
   own sync's. g2 gives it to every project on the team:
   [what `sync` grants](../04-reference/03-http.md#what-sync-grants) says how
   to keep it to the deployments that sync.
-- **`sync` attaches only a platform thread no other board thread has.** Taking
+- **A thread syncs only with a platform thread no other board thread has.** Taking
   one over would send its replies to a channel its readers may not be in, so
   it's a 409 with `already_synced`. A caller that reads the other thread's
   channel is told which thread it is. Imports and delivery receipts hold to it

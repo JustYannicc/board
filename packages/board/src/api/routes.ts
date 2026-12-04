@@ -57,9 +57,6 @@ const LabelFilter = z
     return at === -1 ? ([value, null] as const) : ([value.slice(0, at), value.slice(at + 1).split('|')] as const)
   })
 
-/** A sync target as the board that syncs it resolved it: a platform channel to start a thread in, or a thread to join. */
-export const ResolvedSyncTarget = z.object({ target: ExternalTarget, kind: z.enum(['channel', 'thread']) })
-
 /** Shared by `/threads` and `/events`. */
 export const Filters = z.object({
   channel: z.string().optional(),
@@ -161,11 +158,6 @@ export const PostBody = z
     text: z.string().default(''),
     labels: NewLabels.optional(),
     noSync: z.boolean().optional(),
-    /**
-     * External targets a new thread starts with: `slack:#incidents`, `github:owner/repo:12`. The
-     * board that syncs a target resolves it to `{ target, kind }`, which a board elsewhere takes as is.
-     */
-    sync: z.array(z.union([z.string().min(3).max(300), ResolvedSyncTarget])).max(10).optional(),
     id: z.string().min(1).max(200).refine(storable, 'id has a NUL character or a lone surrogate').optional(),
     /** IDs from `POST /attachments`. */
     attachments: z.array(AttachmentId).optional(),
@@ -181,9 +173,6 @@ export const PostBody = z
   })
   .refine((body) => (body.channel === undefined) !== (body.re === undefined), {
     message: 'a post needs `channel`; a reply needs `re`',
-  })
-  .refine((body) => !(body.noSync && body.sync?.length), {
-    message: '`noSync` and `sync` contradict each other',
   })
   .refine((body) => body.after === undefined || body.re !== undefined, {
     message: '`after` is for replies: it names the newest message in `re`\'s thread',
@@ -559,7 +548,6 @@ export const SchemaBody = z.strictObject({
   schema: z.record(z.string(), z.unknown()),
 })
 
-export const SyncBody = z.object({ target: z.string().min(3).max(300) })
 export const InboxQuery = z.object({
   channel: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
@@ -1293,8 +1281,6 @@ export const routes = {
   delete: { method: 'POST', path: '/messages/:id/delete', body: DeleteBody },
   react: { method: 'POST', path: '/messages/:id/reactions', body: ReactBody },
   label: { method: 'POST', path: '/messages/:id/labels', body: LabelBody },
-  /** Attaches the thread to a sync target, recording a `thread` receipt: needs `sync` where the thread is. */
-  sync: { method: 'POST', path: '/messages/:id/sync', body: SyncBody },
   /** Where the message's thread is synced, and its copy on each target: needs `read` where it is. */
   synced: { method: 'GET', path: '/messages/:id/sync' },
   /** The board message a platform link names, from what the board synced: 404 `message_not_found` for one it didn't, or that the caller can't read. */

@@ -961,13 +961,12 @@ and canceled ones.
 ### post
 
 ```text
-vb post <channel|id> ["<text>" | --file <path>] [--schema <schema>] [--label k=v]... [--attach <file>]... [--sync <target>]... [--no-sync] [--idempotency-key <key>] [--after <id>]
+vb post <channel|id> ["<text>" | --file <path>] [--schema <schema>] [--label k=v]... [--attach <file>]... [--no-sync] [--idempotency-key <key>] [--after <id>]
 ```
 
 Starts a thread. The channel is created by its first post. Given a message ID
 instead (`vb post 812 "…"`), it replies in that message's thread, like
-[`vb reply`](#reply), with `--label` setting labels on the reply; `--sync` is
-for new threads only. The message is one text: anything after it (a second
+[`vb reply`](#reply), with `--label` setting labels on the reply. The message is one text: anything after it (a second
 text, or a label written as `k=v` with no `--label`) is refused, not dropped.
 
 | Flag | Effect |
@@ -975,7 +974,6 @@ text, or a label written as `k=v` with no `--label`) is refused, not dropped.
 | `--label k=v` | sets a label on the message (the root, or the reply when given an ID); repeat for more |
 | `--schema <schema>` | posts data: the text is that schema's JSON (`sandbox@1`), and the message is a block of it and nothing else. `reply`, `schedule`, and `edit` take it too |
 | `--attach <file>` | uploads a file (at most 4 MB, or 100 MB on a board that takes direct uploads, as Vercel's board does; 10 per message) and attaches it. Every file is checked before any uploads. A board that keeps no files refuses, with 501 `no_files` |
-| `--sync <target>` | also starts or joins a thread there: `slack:#incidents`, `github:owner/repo:12`; new threads only |
 | `--no-sync` | keeps the message on the board: it reaches none of the channel's mirrored channels |
 | `--idempotency-key <key>` | the same key never posts twice, so a retried step posts once |
 | `--after <id>` | replies only while that message is still the thread's newest, else fails with `newer_message` and posts nothing; replies only |
@@ -1298,10 +1296,9 @@ in place of "Typing…". Nothing is written to the log.
 
 ```text
 vb sync <id>
-vb sync <id> <target>
 ```
 
-With no target, it prints where the message's thread is synced: a row a
+It prints where the message's thread is synced: a row a
 target, with its sync key, where it is, and the platform's link to this
 message's copy there, or why it didn't reach it. A thread on no platform
 prints `not synced anywhere`.
@@ -1312,11 +1309,7 @@ slack   C0123ABCDEF     https://acme.slack.com/archives/C0123ABCDEF/p17927803537
 github  acme/web:4021   https://github.com/acme/web/pull/4021#issuecomment-3301
 ```
 
-With a target, it attaches the thread there and backfills it in order. A
-channel target (`slack:#incidents`) starts a thread there; a thread target
-(`github:owner/repo:12`) joins it. Either way the thread stays synced both
-ways. Attaching twice prints `already synced with …`. See
-[Sync](../02-sync/01-overview.md).
+See [Sync](../02-sync/01-overview.md).
 
 ```text
 vb sync <channel> slack/vercel:<#channel> [--workspace <domain|id>]
@@ -1326,8 +1319,8 @@ vb sync remove <sync>
 With a channel and a source, it has the board sync the channel itself, on
 Vercel's board, and `remove` stops one by its ID. [`syncs`](#syncs) lists
 them. A word alone is always a message, so a channel's name alone is refused
-and points there. With two, a thread goes with a target and a channel with a
-source: one of each is refused. The source is
+and points there. With two, the first is a channel: a message there is
+refused. The source is
 `slack/vercel:#channel`, which mirrors a Slack channel both ways through
 Vercel's Slack app, once someone in that channel accepts it with the command
 the sync's reason gives. `slack/vercel` names the app as a connector is named:

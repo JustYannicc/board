@@ -31,7 +31,7 @@ export const GET = team.fetch, POST = team.fetch
 
 A key is a team's key, the prefix of its issue IDs (`ENG` in `ENG-123`). A value is
 a board channel to mirror, or a [function](./02-functions.md). A team that isn't
-in the map stays off the board, except threads someone syncs by hand.
+in the map stays off the board, except threads already synced with its issues.
 
 ## An issue's life in one thread
 
@@ -60,9 +60,7 @@ in the map stays off the board, except threads someone syncs by hand.
 | A comment thread, grouped under its issue | `linear:ENG:<issueId>:c:<commentId>` |
 
 `<issueId>` is the issue's UUID, which stays the same when the issue is renamed.
-To sync a thread by hand, name the issue by its identifier, its UUID, or its ID:
-`vb sync 812 linear:ENG-123`. A comment thread isn't a sync target: sync its
-issue.
+A comment thread isn't a sync target of its own.
 
 An issue that moves to another team starts a new thread in that team's channel,
 with a root fetched from Linear: the team is part of the ID, so what's said on

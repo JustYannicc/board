@@ -44,7 +44,6 @@ import {
   SourceJoinBody,
   SourceReadQuery,
   LinkedQuery,
-  SyncBody,
   SyncCopiesQuery,
   SyncFindQuery,
   SyncImportBody,
@@ -70,12 +69,11 @@ import { claimsOf, KNOWN_AGENTS, viaOf } from './actors.ts'
 import { importedHandle, userIdOf } from '../contract/profiles.ts'
 import type { CallerRequest } from './auth.ts'
 import { avatarSvg } from './avatars.ts'
-import { badRequest, batchTooLarge, forbidden, HttpError, json, notFound, toErrorResponse } from './errors.ts'
+import { badRequest, batchTooLarge, HttpError, json, notFound, toErrorResponse } from './errors.ts'
 import { extractMentions, settleMentions, type Mentioned, type MentionedActor } from '../contract/mentions.ts'
 import { DroppedError, runMiddleware, type Write, type WriteSource } from './middleware.ts'
-import { createRouter, METHODS, openapi, queryObject, readCapped, readJson, type BoardRoute } from './routing.ts'
+import { createRouter, METHODS, openapi, queryObject, readCapped, readJson } from './routing.ts'
 import { FULL_ACCESS, parseCan, type Access } from './access.ts'
-import { syncTarget, type SyncTarget } from './targets.ts'
 import { SYNC_ACTOR, type WriteOrigin } from './origin.ts'
 import type { WatcherContext } from './watcher.ts'
 import { VERSION } from '../version.ts'
@@ -381,20 +379,6 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     new HttpError(404, 'not_found', `${ownUrl() ?? 'this board'} answers ${backend.routes.length > 0 || engine ? 'only wake-ups and webhooks' : 'nothing itself'}`)
 
   /**
-   * A sync target as the board that syncs it resolves it. One for an entry this board doesn't
-   * have goes on as it is, for the sync that does, unless this board syncs: then it's a mistake.
-   */
-  async function resolveTarget(target: string | SyncTarget): Promise<SyncTarget> {
-    if (typeof target !== 'string') return target
-    const at = target.indexOf(':')
-    if (at <= 0) throw badRequest(`sync targets look like <key>:<channel or thread>, got: ${target}`)
-    const key = target.slice(0, at)
-    if (engine && entries[key]) return engine.normalizeTarget(target)
-    if (engine) throw badRequest(`no sync entry named ${key}`)
-    return syncTarget(target)
-  }
-
-  /**
    * What a verified caller may do, as board()'s `access` said when it verified them: board() checks
    * it before it does anything for them past calling the backend (a platform call, sync's own write,
    * reading an upload, the middleware), so a caller it won't let in starts none of it. Null for this
@@ -405,20 +389,6 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     'identity' in caller ? caller.identity.principal.access : caller.can !== undefined ? FULL_ACCESS.narrow(parseCan(caller.can)) : null
   /** Whether `caller` is narrowed with a `can`: a request's x-board-can, or a handle's from `as()`. */
   const narrowed = (caller: Caller) => ('identity' in caller ? caller.identity.principal.scope !== undefined : caller.can !== undefined)
-
-  /**
-   * Whether board() may work for a write of `caller`'s that lands in `channel`, or in the thread of
-   * message `re`, which it must read: `post` there. One it may not goes to the backend as it came,
-   * for the backend to say why.
-   */
-  async function mayPost(caller: Caller, where: { channel?: string | undefined; re?: string | undefined }, signal: AbortSignal): Promise<{ access: Access | null; channel: string } | null> {
-    const access = accessOf(caller)
-    // This deployment's own code needs no lookup: it may.
-    if (access === null) return { access: null, channel: where.channel ?? '' }
-    const channel = where.channel ?? (where.re === undefined ? undefined : (await lookup(caller, where.re, signal))?.channel)
-    if (channel === undefined) return null
-    return access.can('post', channel) ? { access, channel } : null
-  }
 
   /** Who this deployment's own code is on its backend, asked once each: the middleware is told who's writing. */
   const selves = new Map<string, Promise<{ principal: string; actor: Actor }>>()
@@ -618,9 +588,7 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     }
     const access = accessOf(caller)
     const labels = Object.keys(input.labels ?? {}).length > 0
-    const syncs = input.re === undefined && (input.sync?.length ?? 0) > 0
-    if (channel === undefined || (access && (!access.can('post', channel) || (labels && !access.can('label', channel)) || (syncs && !access.can('sync', channel)))))
-      return send(input)
+    if (channel === undefined || (access && (!access.can('post', channel) || (labels && !access.can('label', channel))))) return send(input)
     const attachments = await attachmentsOf(caller, input.attachments, signal)
     const { actor } = await whoIs(caller, signal)
     return screen({ kind: 'post', channel, re, text: input.text, labels: input.labels ?? {}, attachments }, actor, source, (write) =>
@@ -841,23 +809,14 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     }
   }
 
-  /** A post, with the targets it names resolved once the caller may post and sync there, through the middleware. */
+  /** A post, through the middleware. */
   async function post(caller: Caller, input: Protocol['post']['input'], signal: AbortSignal): Promise<Protocol['post']['output']> {
     await checkWrite(caller, input.text, input.channel !== undefined ? { channel: input.channel } : { message: input.re! }, signal)
-    const send = (poster: Caller, body: Protocol['post']['input']) =>
-      screenPost(poster, body, signal, async (patched) => {
-        // What the middleware passed on is what's written: checked again when it changed the text.
-        if (patched.text !== input.text) await checkBlocks(patched.text)
-        return settling(poster, patched.text, async () => patched.re, signal, (text) => backend.post(poster, { ...patched, text }, signal), (answer) => answer.message.text)
-      })
-    // Without sync, nothing here calls a platform: its targets only take their shape.
-    if (!engine) return send(caller, input.sync?.length ? { ...input, sync: await Promise.all(input.sync.map(resolveTarget)) } : input)
-    const allowed = input.sync?.length ? await mayPost(caller, input, signal) : null
-    if (!allowed) return send(caller, input)
-    const { access, channel } = allowed
-    // A reply's targets are a mistake the backend names: only a new thread's go to the platform.
-    const syncs = input.re === undefined && (access === null || access.can('sync', channel))
-    return send(caller, syncs ? { ...input, sync: await Promise.all(input.sync!.map(resolveTarget)) } : input)
+    return screenPost(caller, input, signal, async (patched) => {
+      // What the middleware passed on is what's written: checked again when it changed the text.
+      if (patched.text !== input.text) await checkBlocks(patched.text)
+      return settling(caller, patched.text, async () => patched.re, signal, (text) => backend.post(caller, { ...patched, text }, signal), (answer) => answer.message.text)
+    })
   }
 
   /**
@@ -921,12 +880,11 @@ export async function createServe(context: BoardContext): Promise<Serve> {
       if (!message) throw notFound(`message not found: #${id}`, 'message_not_found')
       return message
     }
-    // A retry of one that landed: it stands, and its targets were recorded with it.
+    // A retry of one that landed: it stands.
     if (input.id !== undefined) {
       const found = (await backend.syncFind(me, { post: input.id }, signal)).message
       if (found !== null) return { message: await read(found) }
     }
-    const targets = await Promise.all((input.sync ?? []).map(resolveTarget))
     const message = await landed(
       caller,
       await syncImport(me, {
@@ -944,9 +902,6 @@ export async function createServe(context: BoardContext): Promise<Serve> {
         ...(input.after !== undefined ? { after: input.after } : {}),
       }, signal),
     )
-    // The targets it asked for, as sync records a thread's.
-    for (const target of targets)
-      await backend.syncReceipt(me, { kind: 'thread', message: message!, target: target.target, targetKind: target.kind, cause: 'request' }, signal)
     return { message: await read(message!) }
   }
 
@@ -1057,30 +1012,6 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     }
   }
 
-  /** board()'s own routes for a caller: sync's, which run where board() does. */
-  async function serve(name: BoardRoute, caller: Caller, request: Request, url: URL, params: Record<string, string>): Promise<Response> {
-    const signal = request.signal
-    switch (name) {
-      case 'sync': {
-        // Attaching a thread is a `thread` receipt, recorded as the caller: it needs `sync` where the thread is,
-        // which a request's caller shows before its target goes to the platform to resolve.
-        const body = SyncBody.parse(await readJson(request))
-        const id = params.id ?? ''
-        const access = accessOf(caller)
-        if (access && engine) {
-          const message = await lookup(caller, id, signal)
-          if (!message) throw notFound(`message not found: #${id}`, 'message_not_found')
-          if (!access.can('sync', message.channel)) throw forbidden(`this token can't sync in ${message.channel}`)
-        }
-        const target = await resolveTarget(body.target)
-        const { attached } = await backend.syncReceipt(caller, { kind: 'thread', message: id, target: target.target, targetKind: target.kind, cause: 'request' }, signal)
-        return json({ target: target.target, attached: attached ?? true })
-      }
-      default:
-        throw notFound(`no route: ${request.method} ${url.pathname}`)
-    }
-  }
-
   // Sync reads and writes through the backend's methods, its imports through the middleware first.
   const synced = Object.fromEntries(
     METHODS.map((name) => [name, name === 'syncImport' ? syncImport : (caller: Caller, input: never, signal: AbortSignal) => (backend[name] as (...args: unknown[]) => unknown).call(backend, caller, input, signal)]),
@@ -1172,19 +1103,22 @@ export async function createServe(context: BoardContext): Promise<Serve> {
       if (!injected && !match.root && (state.learned === null || state.learned.startsWith(`${match.base}/`))) state.learned = match.base
       const at = `${url.origin}${match.base}`.replace(/\/+$/, '')
 
-      if (target.kind === 'board' && target.name === 'webhook') {
-        // A platform can't send a credential the board verifies: its adapter verifies the request.
-        if (!engine || !entries[match.params.key ?? '']) throw notFound(`no sync entry named ${match.params.key}`)
-        return await engine.handleWebhook(match.params.key!, request)
+      // board()'s own routes take no caller.
+      if (target.kind === 'board') {
+        if (target.name === 'webhook') {
+          // A platform can't send a credential the board verifies: its adapter verifies the request.
+          if (!engine || !entries[match.params.key ?? '']) throw notFound(`no sync entry named ${match.params.key}`)
+          return await engine.handleWebhook(match.params.key!, request)
+        }
+        if (target.name === 'avatar') {
+          const name = match.param ?? ''
+          if (!(KNOWN_AGENTS as readonly string[]).includes(name)) throw notFound(`no avatar: ${name}`)
+          return new Response(avatarSvg(name), {
+            headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' },
+          })
+        }
+        return json(openapi())
       }
-      if (target.kind === 'board' && target.name === 'avatar') {
-        const name = match.param ?? ''
-        if (!(KNOWN_AGENTS as readonly string[]).includes(name)) throw notFound(`no avatar: ${name}`)
-        return new Response(avatarSvg(name), {
-          headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' },
-        })
-      }
-      if (target.kind === 'board' && target.name === 'openapi') return json(openapi())
       // A backend's own routes check what they need: a wake-up carries no credential the board verifies.
       if (target.kind === 'backend') return await target.route.handle(request, { caller: injected && 'platform' in injected ? engine!.caller : injected, param: match.param })
 
@@ -1197,8 +1131,6 @@ export async function createServe(context: BoardContext): Promise<Serve> {
       const own = injected && 'platform' in injected ? engine!.caller : injected
       const asked = own ? null : requestOf(request, at)
       const caller: Caller = own ?? (await callerOf(asked!))
-      if (target.kind === 'board') return await serve(target.name, caller, request, url, match.params)
-
       const input = await inputOf(target.name, request, url, match.params)
       if (target.name === 'events' && (request.headers.get('accept') ?? '').includes('text/event-stream'))
         return await sse(caller, input as Protocol['events']['input'], request, asked ? () => callerOf(asked) : null)

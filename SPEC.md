@@ -167,10 +167,9 @@ principal plus its claimed profile, `vercel:user:u_123+claude`), works out
 what it may do, runs the [middleware](#middleware), maps errors, and serves
 `/avatars/:name`, `/openapi.json`, discovery, and SSE. It calls the backend's
 method of the same name as the route with the caller it verified. Nothing with
-side effects runs for a request before its access allows it: it resolves a sync
-target on a platform (which can join a Slack channel), looks up an email,
-records who that is, reads an upload, or runs the middleware only for a caller
-that may (`post`, and `sync` for targets, where the write lands). A request it
+side effects runs for a request before its access allows it: it looks up an
+email, records who that is, reads an upload, or runs the middleware only for a
+caller that may (`post`, where the write lands). A request it
 may not goes to the backend as it came, which refuses it. It keeps verified
 token principals by credential until they expire, and each request's principal
 for the request's life, and works out what a stream's caller may do again for
@@ -236,8 +235,7 @@ rejects an option on the call it doesn't belong to; nothing checks at runtime.
   goes through the middleware; and `url()`, the board's own URL once it's
   known.
 - **Sync runs in `board()`,** on every backend (see [Sync](#sync)). Sync's
-  adapters, webhooks (`/webhooks/:key`, no token), and `/messages/:id/sync` are
-  `board()`'s routes; sync reads and writes only through the protocol, as its
+  adapters and webhooks (`/webhooks/:key`, no token) are `board()`'s; sync reads and writes only through the protocol, as its
   own caller. `readSource` and `typing` are protocol methods, which `local()`
   and `vercel()` answer through the binding. On `local()` they work from the
   CLI against the board that runs the sync; on Vercel's board, whose API keeps
@@ -791,7 +789,7 @@ await team.createGrant({ principals: [{ kind: 'project', project: 'prj_self', en
   | `post` | start a thread; create a channel, with `read`; edit and delete your own messages; upload; schedule a root | |
   | `react` | add and remove reactions | `read` |
   | `label` | set and unset labels, including labels on a post; make a thread a task, and claim a task (see [Tasks](#tasks)) | `read` |
-  | `sync` | attach a thread to an external thread, including `sync` on a post | `read` |
+  | `sync` | have the board sync the channel with a source (`POST /syncs`), and write sync's records there: imports as platform users, and receipts | `read` |
   | `manage` | cancel anyone's schedule in the channel; in every channel, source reads | everything |
 
 - A reply needs `post` and `read` in its root's channel: addressing a thread
@@ -850,8 +848,8 @@ await team.createGrant({ principals: [{ kind: 'project', project: 'prj_self', en
   what was posted without reading (`blind` on `message.posted`, and on
   `schedule.created` for listing and canceling): a `pull_request` run that
   only posts in `ci/` can't touch what a workflow that reads `ci/` wrote.
-- `sync` attaches only an external thread no other board thread is synced
-  with; one that is answers 409 `already_synced`. Taking it over would route
+- A thread syncs only with an external thread no other board thread is synced
+  with; a `thread` receipt for one that is answers 409 `already_synced`. Taking it over would route
   its replies to a thread its readers may not be able to read. Sync's own
   records hold to the same: an import's platform `origin` is under its sync
   key, its `subthread` is in its `thread` (a GitHub review thread's ID extends
@@ -1685,22 +1683,17 @@ export const schedulesContract = contract({
 ```
 inbound   Slack ─▶ /webhooks/slack ─▶ inbox: external.received ─▶ board-inbox ─▶ board: message.posted {origin}
 outbound  vb reply ─▶ message.posted ─▶ board-sync ─▶ Slack ─▶ message.synced
-attach    vb sync ─▶ thread.synced ─▶ board-sync ─▶ Slack (root + backfill) ─▶ message.synced …
+start     vb post ─▶ message.posted ─▶ board-sync: start ─▶ thread.synced ─▶ Slack (root + backfill) ─▶ message.synced …
 ```
 
 **`thread.synced { thread, target, cause, kind?, by }`** records that a thread
 is synced with an external target. It's the only way the log says so.
 
-- **Where it comes from:**
-  - **At creation.** A root's targets, from the config mirror (`cause:
-    'config'`) or from `--sync` (`cause: 'request'`), are appended as
-    `thread.synced` events in the same batch as the root's `message.posted`,
-    when the root comes through the `board()` that syncs them. A root written
-    straight on a board that another one's sync uses gets its config targets
-    from that sync when its subscription delivers the root, as a `thread`
-    receipt.
-  - **Later.** `vb sync <id> <target>`, `board.sync()`, or a watcher passing
-    `sync:` appends one on its own, recording who did it.
+- **Where it comes from:** a sync function's `start`, as sync handles a root's
+  `message.posted`: a `thread` receipt (`POST /sync/receipts`) with `cause:
+  'config'`. Nothing else starts one: no command, handle method, or post
+  attaches a thread to a target. `cause: 'request'` is what one attached by
+  hand recorded, while that could be done: old logs hold it.
 - **How the outbound consumer acts on it:**
   - **A channel target** (`slack:C0123ABC`) starts a new external thread. The
     consumer posts the root, then backfills the replies in order.
@@ -1769,7 +1762,7 @@ elsewhere pulls its deliveries and its inbox as matches (see
 | Consumer | Runs on | Lane |
 | --- | --- | --- |
 | `board-inbox` (inbound) | `external.received`, in the external channel's inbox session | the external thread, after `threadGroup`, so one thread's platform events stay in order |
-| `board-sync` (outbound) | board writes in synced threads, and `thread.synced` | `thread:<thread key>` (every event carries its root's event ID as a thread key, because lane resolvers can't see log indexes), so deliveries stay in order and an attach backfills in order |
+| `board-sync` (outbound) | board writes in synced threads, and `thread.synced` | `thread:<thread key>` (every event carries its root's event ID as a thread key, because lane resolvers can't see log indexes), so deliveries stay in order and a thread that starts backfills in order |
 
 On `local()`, these consumers run on its scheduler, in the process: a delivery
 or an import that throws is tried again on its timers. A restart drops the
@@ -1911,7 +1904,6 @@ status.
 | POST | `/messages/:id/delete` | `{}` |
 | POST | `/messages/:id/reactions` | `{ emoji, remove?: true }` |
 | POST | `/messages/:id/labels` | `{ set?, unset? }` |
-| POST | `/messages/:id/sync` | `{ target }`: attach the message's thread to an external target and backfill it |
 | POST | `/messages/:id/typing` | `{ status? }`: show typing in the platform threads the message's thread is synced to. Answers `{ targets }`, the external threads that took it. Writes nothing to the log |
 | GET | `/events` | The event feed: SSE when `Accept: text/event-stream`, otherwise a JSON long-poll with `wait=<s>`. Takes the same filters as `/messages`, plus `after` and `all` |
 | GET | `/inbox/:key` | Raw platform events for a sync entry, newest first. Filters: `channel`, `limit`. Needs `sync` in every channel for the board's own inbox |
@@ -1983,11 +1975,10 @@ const team = board()   // Node: the team's board in Vercel's API, or with BOARD_
 const claude = team.as('claude')   // posts as "claude via julian"
 const bot = team.as({ name: 'deploy-bot', avatar: 'https://example.com/bot.png' })
 
-const msg = await team.post('errors-www', 'deploy failed')   // or { text, labels, sync, noSync, id }
+const msg = await team.post('errors-www', 'deploy failed')   // or { text, labels, noSync, id }
 await team.reply(msg.id, 'rolled back to d4e5f6')
 await team.react(msg.id, 'eyes')
 await team.label(msg.id, { set: { status: 'investigating' } })
-await team.sync(msg.id, 'slack:#incidents')                  // escalate this thread
 await team.typing(msg.id, 'running tests…')                 // "typing…" where it's synced (Slack shows the status); nothing in the log
 
 const shot = await team.upload({ data: await readFile('after.png'), name: 'after.png' })   // a Blob or bytes; type from the Blob or the name
@@ -2219,7 +2210,7 @@ board edit <id> ("<text>" | --file <path>) [--schema <schema>] [--if-revision N]
 board delete <id> [--if-revision N]
 board react <id> <emoji> [--remove]
 board label <id> k=v... [--unset k]... [--if k=v]... [--if-unset k]...   only while its labels are as --if and --if-unset say
-board sync <id> <target>                       attach the thread to an external target, backfilling it in order
+board sync <id>                                where the thread is synced, and the message's copy on each target
 board sync <channel> slack/vercel:<#channel> [--workspace <domain|id>]   on Vercel's board: mirror a Slack channel both ways through Vercel's Slack app, once the channel agrees
 board sync remove <sync>                       stop one, by its ID
 board syncs [channel]                          the syncs the board runs itself, each with its state and why it isn't running
@@ -2326,7 +2317,6 @@ it, and nothing is hosted.
   - On a post, the new root doesn't start threads in its channel's mirrored
     channels.
   - On a reply, the reply isn't delivered to the thread's external threads.
-  - Combining `--no-sync` with `--sync` is a usage error.
 
 **Shared filters:** `--re <id>`, `--mentions [@handle|actor|email]` (mentions of me, or of them, in the text),
 `--by <handle>`, `--source <source>`, `--label <key>[=<value>[|<value>…]]`,
@@ -2605,7 +2595,7 @@ Helpers make the function from a map, keyed by platform channels: `channels`
 `mirror(channel)` under `channels` and `teams` (imports, delivers, and starts
 a new root's thread in its channel), and `into(channel)` under `repos` (imports
 only: GitHub may be public, and what's said in Slack or on the board may not
-be). A thread synced by hand in a channel the map doesn't name keeps syncing:
+be). A thread synced in a channel the map no longer names keeps syncing:
 both ways under `channels` and `teams`, in only under `repos`.
 `render(renderer, fn)` passes a renderer to every `deliver` in `fn`. They
 compose by calling each other, with no other mechanism.
@@ -2623,8 +2613,7 @@ platform sends, and each is stored.
 
 **Entry keys** are names you choose, such as `slack` and `acme`, and the sync
 adapter decides the platform. The key appears in external IDs
-(`acme:C0999XYZ:…`), in `--sync` targets, and in the webhook path
-(`/webhooks/<key>`).
+(`acme:C0999XYZ:…`) and in the webhook path (`/webhooks/<key>`).
 
 **Map keys** can be names (`'#prs'`) or IDs (`'C0123ABC'`). Names are the
 default.
@@ -2674,8 +2663,6 @@ export const acme = github('github/acme', repos({
 `sync.import` applies only to the event the function was called with, and has
 no HTTP counterpart: a sync elsewhere pushes platform events to its inbox
 (`POST /inbox/:key`) and imports writes, and never submits an envelope.
-`board.sync(messageId, target)` keeps its thread-attachment meaning everywhere,
-`sync.board` included.
 
 - `text` replaces the event's generated message or reply. If a lifecycle event
   creates both a root and a reply, it replaces the reply; `root` controls that
@@ -2772,8 +2759,8 @@ state. The default renderer reads no labels, so labels alone never edit a copy.
 2. **Starting a thread.** A root posted on the board, including one posted by a
    watcher, goes to the sync function of every platform that can start threads
    in a channel (Slack and Linear can; GitHub can't), which may `start` its
-   thread in one: `mirror` does in its channel. `sync` targets land with the
-   root on top, and `noSync` keeps it from the functions.
+   thread in one: `mirror` does in its channel. `noSync` keeps it from the
+   functions.
 3. **Inbound events.** A platform event goes to the sync function if its thread
    is already synced with a board thread, or if its channel is one the helpers route.
    The function decides what lands. Anything else is dropped at the webhook,
@@ -2783,15 +2770,10 @@ state. The default renderer reads no labels, so labels alone never edit a copy.
    behind the root; the backfill posts the thread as it is by then. A deploy
    that changes a function changes what it does from then on: threads it
    started stay synced, and what reaches them is up to it.
-5. **Attaching an existing thread.** `sync <id> <target>` appends
-   `thread.synced`. For a channel target, the outbound consumer then posts the
-   root and backfills its replies, in order, on the thread's lane. A thread
-   target receives only messages written after the join (see
-   [The sync events](#the-sync-events)).
-6. **Grouping external threads.** Each sync adapter decides which board thread an
+5. **Grouping external threads.** Each sync adapter decides which board thread an
    external thread belongs to. The GitHub adapter groups inline review threads
    (`…:123:rc:*`) under their PR (`…:123`).
-7. **Reply targets.** If a reply's `replyTo` message came from a platform's
+6. **Reply targets.** If a reply's `replyTo` message came from a platform's
    sub-thread, the reply goes into that sub-thread on that platform. Elsewhere
    it goes into the main thread as written: board adds no quote of the message
    it answers. An author who wants one writes it into the text.
@@ -3161,7 +3143,7 @@ ID (`'C0123ABC'`).
 - `text`
 - `author`
 - `channel`
-- `thread`, the target that `sync` accepts
+- `thread`
 - `raw`, the Slack payload
 
 `permalink()` calls `chat.getPermalink` with the provider's client, so the link

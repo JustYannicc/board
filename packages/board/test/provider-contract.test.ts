@@ -6,7 +6,7 @@ import { SyncProvider, type ProviderPost, type Receive, type ResolvedTarget, typ
 import { channels, mirror, type SyncIn } from '../src/sync/fn.ts'
 import { envelope, eventSchema, type SyncResult } from '../src/sync/events.ts'
 import { fakePlatform } from './sync-fixtures.ts'
-import { BOARD_URL, caller, personToken, testBoard } from './harness.ts'
+import { BOARD_URL, caller, personToken, syncThread, testBoard } from './harness.ts'
 import { oidcTokens, type CallerRequest, type HostPrincipal } from '../src/access/index.ts'
 import { testAuth } from './tokens.ts'
 
@@ -266,13 +266,12 @@ function providerContract(name: string, fixture: typeof nativeFixture | typeof c
       expect(test.posts[0]).toMatchObject({ target: channel, kind: 'channel' })
     })
 
-    it('rejects channel creation when unsupported, while allowing thread attachment', async () => {
+    it("starts no thread where it can't, and still delivers to one the board thread is synced with", async () => {
       const test = await setup({ starts: false })
       const root = await test.call('POST', '/messages', { channel: 'tickets', text: 'board root' })
-      expect((await test.call('POST', `/messages/${root.body.message.id}/sync`, { target: 'tickets:inbox' })).status).toBe(400)
-      expect(test.posts).toHaveLength(0)
-      expect((await test.call('POST', `/messages/${root.body.message.id}/sync`, { target: `tickets:${thread}` })).status).toBe(200)
-      await test.call('POST', '/messages', { re: root.body.message.id, text: 'reply after attachment' })
+      expect((await syncThread(test.call, root.body.message.id, `tickets:${thread}`)).status).toBe(200)
+      await test.call('POST', '/messages', { re: root.body.message.id, text: 'reply after it synced' })
+      // The reply is all that went out: the root, which had its turn before it, started nothing.
       await vi.waitFor(() => expect(test.posts).toHaveLength(1))
       expect(test.posts[0]).toMatchObject({ target: thread, kind: 'thread' })
     })

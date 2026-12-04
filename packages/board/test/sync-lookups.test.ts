@@ -201,15 +201,6 @@ describe('a GitHub review comment, by its own link', () => {
     expect(body.replies.map((message: { id: string }) => message.id)).toContain(reply)
   })
 
-  it('refuses a review thread as a target, and names the PR to sync instead', async () => {
-    const board = testBoard({ sync: { github: github({ adapter: fakePlatform('github').adapter as never }, repos({ 'acme/www': 'dev' })) } })
-    const ada = caller(board.fetch, await personToken())
-    const root = (await ada('POST', '/messages', { channel: 'dev', text: 'rename the helper' })).body.message.id
-    const refused = await ada('POST', `/messages/${root}/sync`, { target: 'github:acme/www:12:rc:345' })
-    expect(refused.status).toBe(400)
-    expect(refused.body.error.message).toBe("can't sync to github:acme/www:12:rc:345: a review thread can't be a target; sync its PR, acme/www:12")
-    expect((await ada('POST', `/messages/${root}/sync`, { target: 'github:acme/www:12' })).status).toBe(200)
-  })
 })
 
 describe('vb sync <id>', () => {

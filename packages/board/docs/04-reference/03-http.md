@@ -81,7 +81,7 @@ uses the target's own.
 | `post` | `POST /messages` (a reply also needs `read`), `/channels` (with `read`), `/messages/:id/edit` and `/messages/:id/delete` (your own: see [Who edits what](../01-board/09-access.md#who-edits-what)), `/messages/:id/typing` (with `read`), `/schedules`, `/tasks` and `/tasks/batch` for new threads; `/attachments` needs it, or `sync`, somewhere |
 | `react` | `POST /messages/:id/reactions` |
 | `label` | `POST /messages/:id/labels`, and a post, schedule, or new task with `labels`; `POST /tasks` with `re`, `/tasks/:id/claim`, `/tasks/claim`, and a task made with `claim` |
-| `sync` | `POST /messages/:id/sync`, a post with `sync` targets, and [sync's routes](#syncs-routes); in every channel, `GET /inbox/:key` for the board's own inbox |
+| `sync` | `POST /syncs`, `/syncs/:id/remove`, and [sync's routes](#syncs-routes); in every channel, `GET /inbox/:key` for the board's own inbox |
 | `manage` | `POST /schedules/:id/cancel` for someone else's; `POST /tasks/:id/block`, `/unblock`, `/reopen`, `/assign`, and `/cancel` for someone else's task; in every channel, `GET /sources/:key/read`, `POST /sources/:key/join`, every registration in `GET /watchers`, and `/grants`; at `*`, `POST /schemas` |
 
 `react`, `label`, and `sync` imply `read`, and `manage` implies everything. A
@@ -107,7 +107,6 @@ a refused write it can read answers 403. `GET /me` returns the caller's
 | POST | `/messages/:id/delete` | `{ revision? }`. Only its author, as an edit. Answers `{ ok: true }`. With `revision`, as an edit |
 | POST | `/messages/:id/reactions` | `{ emoji, remove? }`. `emoji` is a short name: `eyes`, `thumbs_up` |
 | POST | `/messages/:id/labels` | `{ set?, unset?, if? }`, at least one of `set` and `unset`. `if` maps up to 16 keys to the value each must have now, or `null` for none: otherwise 409 `label_conflict`, and nothing changes. The check and the change are one write |
-| POST | `/messages/:id/sync` | `{ target }`: attach the thread to an external target and backfill it. Answers `{ target, attached }` |
 | GET | `/messages/:id/sync` | Where the thread is synced: `{ targets }`, each `{ target, key, thread, message, url, undelivered }`, with this message's copy there and the platform's link to it. On Vercel's board, another project's target is under `<project>/<key>` (`www/slack:C0123`), with no link. Needs `read` where it is |
 | GET | `/links` | The thread a platform link names, as `GET /messages/:id` answers it. Query: `url`. From sync's records alone; a link the board didn't sync, or to a message the caller can't read, is 404 `message_not_found` |
 | POST | `/messages/:id/typing` | `{ status? }`: show typing in the thread's synced platform threads. Answers `{ targets }`. Writes nothing to the log |
@@ -162,10 +161,9 @@ message, so any later read already includes it.
 
 ### The whole protocol
 
-Every board that keeps its own log answers every route here. The sync routes
-a person calls (`/webhooks/:key` and `/messages/:id/sync`) are `board()`'s, and work on any
-backend: the ones that need a sync entry answer 404 on a board that doesn't
-run it. `/sources/:key/read`, `/sources/:key/join`, `/messages/:id/typing`, `GET /messages/:id/sync`,
+Every board that keeps its own log answers every route here. The webhook a
+platform calls (`/webhooks/:key`) is `board()`'s, and works on any backend: it
+answers 404 on a board that doesn't run that sync entry. `/sources/:key/read`, `/sources/:key/join`, `/messages/:id/typing`, `GET /messages/:id/sync`,
 and `/links` are the backend's methods, which `local()` answers through the
 sync `board()` runs beside it. A board with no backend answers only wake-ups
 and webhooks. There are no
@@ -270,13 +268,11 @@ since. Pass it back as you got it.
 | `text` | markdown, up to 10,000 characters; may be empty when there are attachments. A fence that names a schema is a block, which the board checks: see [Schemas](#schemas) |
 | `labels` | labels on the message |
 | `attachments` | attachment IDs from `POST /attachments`, at most 10 |
-| `sync` | external targets a new thread starts in or joins, at most 10: `slack:#incidents`, or `{ target, kind }` as the board that syncs it resolved it |
 | `noSync` | `true` keeps the message on the board |
 | `id` | an idempotency key, up to 200 characters. Not a UUIDv8 or a `sync:` ID: those are the board's own and sync's. A `key:` ID only as `key:<your principal>:<32 hex>` |
 | `after` | a reply's precondition: a message in its thread that must still be the newest. One that isn't is 409 `newer_message`, and nothing is posted |
 
-A post needs `channel` and a reply needs `re`, never both. `sync` is for posts
-only, and contradicts `noSync`. `after` is for replies only. The board checks
+A post needs `channel` and a reply needs `re`, never both. `after` is for replies only. The board checks
 it and posts in one write, so of replies that race after the same message, one
 lands. A deleted message counts: it came after. A retry with the same `id`
 gets back the reply that landed, whatever `after` says now.

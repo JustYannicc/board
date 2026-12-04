@@ -117,8 +117,9 @@ each one does: a sync function, or a board channel as a string.
 
 Each routes an event by its `channel`. A new root goes to every channel's
 function, with `channel` set to that one. A thread the board syncs in a channel
-that isn't in the map (someone ran `vb sync` on it) keeps syncing: both ways
-under `channels`, `numbers`, and `teams`, and in only under `repos`.
+that isn't in the map (the map named it before, or one of its functions started
+the thread there) keeps syncing: both ways under `channels`, `numbers`, and
+`teams`, and in only under `repos`.
 
 The units are plain sync functions, from `@vercel/board/sync`:
 
@@ -173,7 +174,7 @@ platform sends the app, in every channel it's in, and each one is stored, even
 if it only calls a helper inside:
 
 ```ts
-// in board({ sync: { … } }): keeps #support's events, and threads synced by hand
+// in board({ sync: { … } }): keeps #support's events, and those of threads the board syncs
 slack: slack('slack/acme', channels({ '#support': 'support' })),
 // the same on the board, but keeps every channel the app is in
 slack: slack('slack/acme', (sync) => channels({ '#support': 'support' })(sync)),
@@ -190,7 +191,7 @@ reads it. Fields every event has:
 | --- | --- |
 | `id` | The inbox event's ID. Stable across retries: use it as an idempotency key. |
 | `platform`, `key` | `slack`, `github`, `linear`, or a `chatSdk()` entry's platform, and the entry's key. |
-| `channel`, `thread` | External IDs with the key prefix: `slack:C0123ABC`, `slack:C0123ABC:1727000000.123456`. `thread` is what `vb sync` accepts as a target. |
+| `channel`, `thread` | External IDs with the key prefix: `slack:C0123ABC`, `slack:C0123ABC:1727000000.123456`. |
 | `subthread` | The precise sub-thread, when the adapter grouped it: a GitHub review thread. Otherwise `null`. |
 | `kind` | `message`, `edited`, `deleted`, `reaction`, or `lifecycle`. |
 | `type` | The narrower name: `message` (Slack, `chatSdk()`), `comment` (GitHub, Linear), `message.edited`, `message.deleted`, `reaction.added`, `reaction.removed`, or a lifecycle type like `pr.opened`. |

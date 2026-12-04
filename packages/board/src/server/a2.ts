@@ -445,7 +445,6 @@ function build(options: A2Options, binding: BoardBinding) {
       labels: body.labels,
       noSync: body.noSync,
       id: body.id,
-      sync: body.sync,
       after: afterAt(body.after),
       // A schedule's send, which only this board's own schedules make.
       ...(schedule && !fromRequest(caller) ? { schedule } : {}),

@@ -52,9 +52,9 @@ github: github('github/acme', repos({
 ```
 
 `mirror('dev')` as a repo's value sends everything back, Slack included. A
-thread someone syncs by hand to a PR or issue in a repo the map doesn't name
-comes in the same way, and gets nothing back either: on Slack, a thread synced
-by hand outside the map syncs both ways.
+thread synced with a PR or issue in a repo the map no longer names comes in the
+same way, and gets nothing back either: on Slack, a thread in a channel the map
+no longer names syncs both ways.
 
 | Thing | ID |
 | --- | --- |
@@ -64,8 +64,7 @@ by hand outside the map syncs both ways.
 | An issue | `github:acme/www:issue:45` |
 | An inline review thread, grouped under its PR | `github:acme/www:123:rc:<commentId>` |
 
-A review thread isn't a sync target: `vb sync 812 github:acme/www:123:rc:345`
-says to sync its PR, `github:acme/www:123`. A board thread synced with the PR
+A review thread isn't a sync target of its own. A board thread synced with the PR
 gets its review comments, and its replies to them go back into their review
 threads. A link to a review comment (`…/pull/123#discussion_r346`) finds it on
 the board, whether it came from GitHub or the board posted it, for comments
