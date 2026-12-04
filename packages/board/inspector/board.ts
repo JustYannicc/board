@@ -1,45 +1,64 @@
 import { useSyncExternalStore } from 'react'
-import type { BoardEventView, Explanation, GrantInput, GrantWriteOptions, InboxEntry, Me, MessageView, SchemaInput, SyncedView, TaskView } from '../../api/routes.ts'
-// `@vercel/board/access`, in an app of yours.
-import { compileAccess } from '../../server/access.ts'
-import { board, BoardError, type Attachment, type EventsState, type ExplainPrincipal, type PostOptions, type ScheduleTiming } from '../../server/index.default.ts'
-// The one import an app of yours can't make, and doesn't need. There, this file starts with
-// `const team = board()` in server code (a route handler, a server action), which finds the team's
-// board and your credentials itself. This page's server is the CLI on your machine, which keeps
-// your credentials behind a proxy at /board, and `http()` is how a handle in the page reaches it.
-// Everything under that line reads as it would in your app: plain `team.*` calls.
-import { http } from '../../backend-http/index.default.ts'
-import { everyChannel } from '../../client/channels.ts'
-import { randomId } from '../../client/ids.ts'
+import {
+  BoardError,
+  type Attachment,
+  type Board,
+  type BoardEventView,
+  type ChannelView,
+  type EventsState,
+  type ExplainPrincipal,
+  type Explanation,
+  type GrantInput,
+  type GrantWriteOptions,
+  type InboxEntry,
+  type Me,
+  type MessageView,
+  type PostOptions,
+  type SchemaInput,
+  type ScheduleTiming,
+  type SyncedView,
+  type TaskView,
+} from '@vercel/board'
+import { compileAccess } from '@vercel/board/access'
 import { toast } from './chrome.ts'
 import { listing } from './listing.ts'
-import { base } from './nav.tsx'
 import * as store from './store.ts'
 import { refusal, said } from './words.ts'
 
 // The page's data: one handle on the board, and every read and write the page makes through it.
-
-const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? ''
-
-/**
- * Served from an app (`@vercel/board/inspect`), the page acts as the app's handle, which isn't
- * whoever's visiting, so it writes only as a profile you name: never as yourself.
- */
-export const named = meta('inspect-named') === '1'
+// The handle is the one the page's entry gives `<App team={…} />`, so where the board is and whose
+// credentials reach it is the entry's to say. Everything here is plain `team.*` calls.
 
 /** A profile you post as: its name, and the avatar you gave it (an https URL), if any. */
 export type Profile = { name: string; avatar?: string }
 
-/** You, as no profile. Its `fetch` sends the page's credential for the proxy: a token only this run's page has. */
-const yourself = board({
-  backend: http(`${location.origin}${base}/board`, {
-    fetch: (input, init) => {
-      const headers = new Headers(init?.headers)
-      headers.set('x-inspect-token', meta('inspect-token'))
-      return fetch(input, { ...init, headers })
-    },
-  }),
-})
+/** The handle the page was given, and the same one as no profile: you, where the handle is yours. */
+let given: Board
+let yourself: Board
+
+/**
+ * Whether everyone who opens the page shares its handle, as they do an app's own: it isn't whoever's
+ * visiting, so the page writes only as a profile you name, never as the handle itself.
+ */
+export let shared = false
+
+/**
+ * Gives the page its handle, before anything reads: `<App>` does, as it first renders. The page
+ * acts as the handle until you pick who to post as, and with `shared`, only once you have.
+ */
+export function connect(handle: Board, options: { shared?: boolean } = {}) {
+  if (handle === given) return
+  if (given === undefined) {
+    // A claim's token is only in this tab: leaving the page gives up what it holds, so the browser asks first.
+    addEventListener('beforeunload', (event) => {
+      if (Object.keys(state.claims).length > 0) event.preventDefault()
+    })
+  }
+  given = handle
+  yourself = handle.as(null)
+  shared = options.shared ?? false
+  team = handleFor(profile)
+}
 
 // --- who you post as: `team.as(profile)` ------------------------------------------------
 
@@ -55,16 +74,7 @@ const stored = <T>(key: string): T | undefined => {
   }
 }
 
-/** The profile `vb inspect` started as (`--as claude`), which the page is told beside its token. */
-const started: Profile | null = (() => {
-  try {
-    return JSON.parse(meta('inspect-profile') || 'null') as Profile | null
-  } catch {
-    return null
-  }
-})()
-
-/** `undefined`: as inspect started. `null`: yourself. Else that profile (stored by its name alone, before avatars). */
+/** `undefined`: as the handle the page was given. `null`: yourself. Else that profile (stored by its name alone, before avatars). */
 let profile: Profile | null | undefined = (() => {
   const value = stored<string | Profile | null>(PROFILE_KEY)
   return typeof value === 'string' ? { name: value } : value
@@ -76,19 +86,16 @@ const avatars: Record<string, string> = stored<Record<string, string>>(AVATARS_K
 export const getProfile = () => profile
 
 /**
- * Whether the page waits for a profile before it reads anything: served from an app, with none picked
- * yet. The handle's own profile doesn't count there: it's the app's name, not the visitor's.
+ * Whether the page waits for a profile before it reads anything: on a handle its visitors share, with
+ * none picked yet. The handle's own profile doesn't count there: it's the app's name, not the visitor's.
  */
-export const needsName = () => named && (profile === undefined || profile === null)
+export const needsName = () => shared && (profile === undefined || profile === null)
 export const avatarOf = (name: string): string | undefined => avatars[name]
 
-const handleFor = (choice: Profile | null | undefined) => {
-  const as = choice === undefined && !named ? started : (choice ?? null)
-  return as === null ? yourself : yourself.as(as)
-}
+const handleFor = (choice: Profile | null | undefined) => (choice === undefined && !shared ? given : choice ? yourself.as(choice) : yourself)
 
-/** The handle every call below goes through: you, or you as the profile you picked. */
-let team = handleFor(profile)
+/** The handle every call below goes through: the one the page was given, or you as the profile you picked. */
+let team: Board
 
 /** Switches who you post as, then learns the identity that is, and remembers it once the board takes it. */
 export async function setProfile(next: Profile | null | undefined): Promise<boolean> {
@@ -161,6 +168,21 @@ function once(key: string, load: () => Promise<void>): Promise<void> {
 
 // --- reading -----------------------------------------------------------------------
 
+/** The most channels a board lists in one read. */
+const CHANNELS = 500
+
+/** Every channel of the board, a page at a time: the sidebar lists them all. */
+async function everyChannel(): Promise<ChannelView[]> {
+  const channels: ChannelView[] = []
+  let after: string | undefined
+  do {
+    const page = await team.channels({ limit: CHANNELS, ...(after !== undefined ? { after } : {}) })
+    channels.push(...page.channels)
+    after = page.next ?? undefined
+  } while (after !== undefined)
+  return channels
+}
+
 /** How many of the feed's newest events fill the activity view: the most one read of them answers. */
 const RECENT = 100
 
@@ -175,15 +197,16 @@ export async function boot() {
     (page) => ({ page }),
     (error: unknown) => ({ refused: refusal(error) }),
   )
-  // Every channel, a page at a time: the sidebar lists them all.
   const [me, discovery, channels, unprofiled] = await Promise.all([
     team.me(),
     team.discovery().catch(() => null),
-    everyChannel(team),
-    named || team === yourself ? null : yourself.me(),
+    everyChannel(),
+    // You as no profile, asked beside the rest where the handle is a profile you picked.
+    shared || team === yourself || team === given ? null : yourself.me(),
   ])
   set((s) => ({ ...s, me, discovery, channels: Object.fromEntries(channels.map((c) => [c.path, c])) }))
-  person = named ? null : (unprofiled ?? me)
+  // The handle the page was given may be a profile already: who it is says so.
+  person = shared ? null : (unprofiled ?? (me.profile === null ? me : await yourself.me()))
   const latest = await recent
   // Folded as live events are, oldest first, so an edit or a delete among them leaves its message as it is now.
   if ('page' in latest) {
@@ -214,7 +237,7 @@ export async function boot() {
   void loadTasks({ state: 'open', label: [] }).then((listed) => 'cursor' in listed && !listed.more && set((s) => ({ ...s, tasksCounted: true })))
 }
 
-/** You as a person, whichever profile the page posts as. None served from an app, which has no visitor to be. */
+/** You as a person, whichever profile the page posts as. None on a handle its visitors share, which has no visitor to be. */
 let person: Me | null = null
 export const getPerson = () => person
 
@@ -339,6 +362,19 @@ const setReaction = (id: string, emoji: string, remove: boolean) => team.react(i
 /** Sets and unsets labels on a message. */
 const setLabels = (id: string, set: Record<string, string>, unset: string[]) => team.label(id, { set, unset })
 // #endregion
+
+/**
+ * An ID of the page's own, for a post or a change on its way. `crypto.randomUUID` is there on https
+ * and on localhost; a page served anywhere else makes one from random bytes.
+ */
+function randomId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6]! & 15) | 64
+  bytes[8] = (bytes[8]! & 63) | 128
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
 
 /** A post's files, kept until it lands so a retry can send them again. */
 const outgoing = new Map<string, File[]>()
@@ -577,11 +613,6 @@ export const cancelTask = (id: string, reason: string) => work(id, () => team.ta
 
 /** Makes the thread `re` roots a task, as it is. */
 export const makeTask = (re: string, options: { needs: string[]; for: string | null }) => work(re, async () => (await team.tasks.create({ re }, options)).task)
-
-// A claim's token is only in this tab: leaving the page gives up what it holds, so the browser asks first.
-addEventListener('beforeunload', (event) => {
-  if (Object.keys(state.claims).length > 0) event.preventDefault()
-})
 
 // --- schemas: what a message's blocks hold -------------------------------------------------
 

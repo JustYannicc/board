@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { CSS } from '../src/inspect/style.ts'
+
+const CSS = readFileSync(new URL('../inspector/style.css', import.meta.url), 'utf8')
 
 /**
  * A small cascade over the inspector's stylesheet: enough to say what

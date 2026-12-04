@@ -99,8 +99,8 @@ const focus = vi.fn()
 const pushState = vi.fn()
 const replaceState = vi.fn()
 
-let page: typeof import('../src/inspect/app/board.ts')
-let notify: typeof import('../src/inspect/app/notify.ts')
+let page: typeof import('../inspector/board.ts')
+let notify: typeof import('../inspector/notify.ts')
 
 beforeAll(() => {
   vi.stubGlobal('document', doc)
@@ -141,11 +141,13 @@ beforeEach(async () => {
   await reload()
 })
 
-/** Loads the page afresh: it reads its `<meta>` values as it loads. */
+/** Loads the page afresh, on the handle its entry makes of its `<meta>` values. */
 async function reload() {
   vi.resetModules()
-  page = await import('../src/inspect/app/board.ts')
-  notify = await import('../src/inspect/app/notify.ts')
+  page = await import('../inspector/board.ts')
+  notify = await import('../inspector/notify.ts')
+  const { team, shared } = (await import('../src/inspect/entry.ts')).entry()
+  page.connect(team, { shared })
 }
 
 /** Boots the page on `boot`'s events, as the page does, notifying of mentions; then lets the feed bring `live`'s. */

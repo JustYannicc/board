@@ -1,12 +1,15 @@
 import { Clock, CloudOff, FileText, ListTodo, Paperclip, Tag, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ATTACHMENT_BYTES_MAX, ATTACHMENTS_PER_MESSAGE_MAX } from '../../contract/schemas.ts'
-import type { ScheduleTiming } from '../../server/index.default.ts'
+import type { ScheduleTiming } from '@vercel/board'
 import { toast } from './chrome.ts'
 import { profilesOf, type State } from './store.ts'
 import { actorFor, taskIds } from './task.tsx'
 import { fieldMenu, LabelEditor, Panel, Suggest, type KnownLabels } from './ui.tsx'
 import { fileSize, laterFields, laterTiming, timingWords } from './words.ts'
+
+/** The most a message carries, and the size every board takes a file up to: yours may take bigger ones. */
+const FILES_MAX = 10
+const FILE_BYTES_MAX = 4 * 1024 * 1024
 
 // Just Chat's composer: one outlined box, the textarea, a quiet toolbar.
 // Enter sends, Shift+Enter breaks a line, ⌘B / ⌘I / ⌘E format, lists continue,
@@ -87,14 +90,14 @@ export function Composer(props: {
   /** Adds files from the picker, a paste or a drop, up to what a message can carry. */
   const attach = (added: File[]) => {
     const fitting = added.filter((file) => {
-      if (file.size <= ATTACHMENT_BYTES_MAX) return true
-      toast(`${file.name} is over ${ATTACHMENT_BYTES_MAX / 1024 / 1024} MB`)
+      if (file.size <= FILE_BYTES_MAX) return true
+      toast(`${file.name} is over ${FILE_BYTES_MAX / 1024 / 1024} MB`)
       return false
     })
     setFiles((current) => {
       const next = [...current, ...fitting]
-      if (next.length > ATTACHMENTS_PER_MESSAGE_MAX) toast(`a message carries at most ${ATTACHMENTS_PER_MESSAGE_MAX} files`)
-      return next.slice(0, ATTACHMENTS_PER_MESSAGE_MAX)
+      if (next.length > FILES_MAX) toast(`a message carries at most ${FILES_MAX} files`)
+      return next.slice(0, FILES_MAX)
     })
     area.current?.focus()
   }

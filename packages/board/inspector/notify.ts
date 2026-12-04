@@ -1,4 +1,4 @@
-import type { BoardEventView } from '../../api/routes.ts'
+import type { BoardEventView } from '@vercel/board'
 import * as board from './board.ts'
 import { pointAt } from './nav.tsx'
 import { mentionOf, namesOf } from './store.ts'
@@ -61,7 +61,7 @@ function mentioned(event: BoardEventView) {
  * as whoever's visiting, so it notifies no one.
  */
 export function notifyMentions(): () => void {
-  if (typeof Notification === 'undefined' || board.named) return () => {}
+  if (typeof Notification === 'undefined' || board.shared) return () => {}
   const stopAsking = Notification.permission === 'default' ? askOnGesture() : () => {}
   const stopHearing = board.onLive(mentioned)
   return () => {

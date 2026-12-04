@@ -1,13 +1,13 @@
 import { ListTodo, PanelLeftOpen, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { MessageView, SyncedView } from '../../api/routes.ts'
+import type { Board, MessageView, SyncedView } from '@vercel/board'
 import * as board from './board.ts'
 import { setEditing } from './chrome.ts'
 import { Composer } from './composer.tsx'
 import { Feed, Toasts } from './feed.tsx'
 import { Jump, useJump } from './jump.tsx'
 import { Messages, Pendings, type RowOptions } from './message.tsx'
-import { here, Link, navigate, route, useLocation, useNow, useTypeToFocus, type Where } from './nav.tsx'
+import { here, Link, mountAt, navigate, route, useLocation, useNow, useTypeToFocus, type Where } from './nav.tsx'
 import { notifyMentions } from './notify.ts'
 import { Settings } from './settings.tsx'
 import { Sidebar } from './sidebar.tsx'
@@ -134,7 +134,16 @@ function NameGate({ done }: { done: () => void }) {
 
 // --- the app -----------------------------------------------------------------------
 
-export function App() {
+/**
+ * The page. `team` is the handle it reads and writes through, and the only thing it must be given:
+ * `board({ team, fetch })` in an app of yours. `base` is the path it's served under, when that isn't
+ * the site's root (`/board`). With `shared`, the handle is one every visitor shares, such as your
+ * deployment's: the page asks each who they post as before it reads, and never writes as the handle.
+ */
+export function App({ team, base = '', shared = false }: { team: Board; base?: string; shared?: boolean }) {
+  // The page's data and its links are the modules' own state: told once, before anything below reads them.
+  mountAt(base)
+  board.connect(team, { shared })
   const state = board.useBoard()
   const where = useLocation()
   const now = useNow()
@@ -147,7 +156,7 @@ export function App() {
   // Cmd+K or Cmd+P goes somewhere by name, and so does the sidebar's search.
   const [jumping, setJumping] = useJump()
 
-  // Served from an app, the page reads nothing until you've named who you post as.
+  // On a handle its visitors share, the page reads nothing until you've named who you post as.
   const [naming, setNaming] = useState(board.needsName)
   // Mentions of you notify from the first live event on.
   useEffect(() => notifyMentions(), [])

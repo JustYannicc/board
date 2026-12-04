@@ -50,7 +50,7 @@ const usual: Record<string, (body: unknown) => Response> = {
   'GET /schedules': () => Response.json({ schedules: [] }),
 }
 
-let page: typeof import('../src/inspect/app/board.ts')
+let page: typeof import('../inspector/board.ts')
 
 beforeAll(async () => {
   // What a browser gives the page: where it is, its document, and a fetch, which here is the proxy.
@@ -72,7 +72,10 @@ beforeAll(async () => {
     const route = `${method} ${path}`
     return next.get(route)?.shift()?.() ?? usual[route]?.(body) ?? Response.json({ error: { code: 'not_found', message: `no ${route} here` } }, { status: 404 })
   })
-  page = await import('../src/inspect/app/board.ts')
+  page = await import('../inspector/board.ts')
+  // As the page's entry does: the handle `vb inspect` sets up, on its proxy.
+  const { team, shared } = (await import('../src/inspect/entry.ts')).entry()
+  page.connect(team, { shared })
 })
 
 const posts = (path: string) => asked.filter((request) => request.method === 'POST' && request.path === path).map((request) => request.body)

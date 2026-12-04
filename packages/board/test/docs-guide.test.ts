@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 // `// #region guide <name>`, and each sample ends with its region, to the letter.
 
 const guide = readFileSync(new URL('../docs/03-guides/07-build-a-ui.md', import.meta.url), 'utf8')
-const app = new URL('../src/inspect/app/', import.meta.url)
+const app = new URL('../inspector/', import.meta.url)
 
 const regions = new Map<string, string>()
 for (const file of readdirSync(app))

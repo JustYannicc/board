@@ -1,6 +1,5 @@
 import type { ProfileOption } from '../client/client.ts'
 import { VERSION } from '../version.ts'
-import { CSS } from './style.ts'
 
 // What every inspector serves alike, on this machine (`server.ts`) or in your app (`handler.ts`):
 // the page's HTML, its policy, and which proxied paths it refuses.
@@ -10,18 +9,19 @@ const attribute = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${ch
 /**
  * The page, with what only it is told: its credential for the proxy, the profile it starts as, and
  * the path it's served under (`''` at a server's root), which its bundle, its proxy, and its links
- * are under too.
+ * are under too. Its bundle brings its stylesheet: until it runs, the page is the browser's own
+ * background, light or dark.
  */
 export const shell = ({ token, profile, base, named = false }: { token: string; profile: ProfileOption; base: string; named?: boolean }) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <meta name="inspect-token" content="${attribute(token)}">
 <meta name="inspect-profile" content="${attribute(JSON.stringify(profile))}">
 <meta name="inspect-base" content="${attribute(base)}">
 ${named ? '<meta name="inspect-named" content="1">\n' : ''}<title>board</title>
-<style>${CSS}</style>
 </head>
 <body>
 <div id="root"></div>

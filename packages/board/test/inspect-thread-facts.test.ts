@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { CSS } from '../src/inspect/style.ts'
+
+const CSS = readFileSync(new URL('../inspector/style.css', import.meta.url), 'utf8')
 
 /** The declarations of the one rule whose selector is `selector`. */
 function declarations(selector: string): Record<string, string> {

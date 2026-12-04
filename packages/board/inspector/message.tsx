@@ -3,14 +3,12 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type React
 import Markdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
-import { LOGOS } from '../../contract/logos.ts'
-import type { MessageView, SchemaView } from '../../api/routes.ts'
-import { displayEmoji } from '../../contract/emoji.ts'
-import { PREVIEW_REMOVED } from '../../contract/external.ts'
-import type { Attachment } from '../../server/index.default.ts'
+import type { Attachment, MessageView, SchemaView } from '@vercel/board'
 import { BlockCard } from './blocks.tsx'
 import * as board from './board.ts'
 import { setEditing, toast, useEditing } from './chrome.ts'
+import { displayEmoji } from './emoji.ts'
+import { LOGOS } from './logos.ts'
 import { Ago } from './nav.tsx'
 import { bodyParts, continues, isTask, schemaOf, sourcePlatform, type Groupable, type Pending, type ReplySummary, type State } from './store.ts'
 import { TaskLine } from './task.tsx'
@@ -123,7 +121,7 @@ function Body({ m, schemas, names }: { m: MessageView; schemas: SchemaView[] | n
  * preview was removed where it was posted shows nothing, as there: the link is in the text.
  */
 export function Links({ items }: { items: MessageView['links'] }) {
-  const shown = (items ?? []).filter((link) => link.snapshot || link.unavailable !== PREVIEW_REMOVED)
+  const shown = (items ?? []).filter((link) => link.snapshot || link.unavailable !== 'preview_removed')
   if (!shown.length) return null
   return (
     <div className="links">

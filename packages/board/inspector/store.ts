@@ -1,9 +1,7 @@
-import type { ActorView, BlockView, BoardEventView, ChannelView, Discovery, GrantView, Me, MessageView, RegistrationView, ScheduleView, SchemaView, TaskView, ThreadsPage } from '../../api/routes.ts'
-// `@vercel/board/schemas`, in an app of yours.
-import { findBlocks } from '../../contract/blocks.ts'
-import { canonicalEmoji } from '../../contract/emoji.ts'
-import { mentionsMe } from '../../contract/mentions.ts'
-import type { ScheduleTiming } from '../../server/index.default.ts'
+import type { ActorView, BlockView, BoardEventView, ChannelView, Discovery, GrantView, Me, MessageView, RegistrationView, ScheduleTiming, ScheduleView, SchemaView, TaskView, ThreadsPage } from '@vercel/board'
+import { findBlocks } from '@vercel/board/schemas'
+import { canonicalEmoji } from './emoji.ts'
+import { mentionsMe } from './mentions.ts'
 import { shownName } from './words.ts'
 
 // The board, as this page knows it. Pure functions over plain state: the page

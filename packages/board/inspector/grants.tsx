@@ -1,9 +1,7 @@
 import { Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { Explanation, GrantCan, GrantView, PrincipalInput } from '../../api/routes.ts'
-// `@vercel/board/access`, in an app of yours.
-import { PERMISSIONS } from '../../server/access.ts'
-import type { ExplainPrincipal } from '../../server/index.default.ts'
+import type { ExplainPrincipal, Explanation, GrantCan, GrantView, PrincipalInput } from '@vercel/board'
+import { PERMISSIONS } from '@vercel/board/access'
 import * as board from './board.ts'
 import { Ago, here, navigate, type Where } from './nav.tsx'
 import { Actions } from './settings.tsx'

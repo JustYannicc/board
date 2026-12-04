@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BoardEventView, MessagesPage, MessageView, ThreadsPage, ThreadSummaryView } from '../src/api/routes.ts'
-import { listing, type ListingClient } from '../src/inspect/app/listing.ts'
-import * as store from '../src/inspect/app/store.ts'
+import { listing, type ListingClient } from '../inspector/listing.ts'
+import * as store from '../inspector/store.ts'
 
 const ME = 'vercel:user:u_julian'
 

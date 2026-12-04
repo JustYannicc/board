@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { SchemaView } from '../../api/routes.ts'
+import type { SchemaView } from '@vercel/board'
 import * as board from './board.ts'
 import { toast } from './chrome.ts'
 import { Ago, Link, navigate } from './nav.tsx'

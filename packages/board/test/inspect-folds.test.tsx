@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChannelView, Me } from '../src/api/routes.ts'
-import type { State } from '../src/inspect/app/store.ts'
+import type { State } from '../inspector/store.ts'
 
 // Folding groups of channels in the inspector's sidebar, rendered as the page renders it, with the
 // browser's storage faked: what a folded group hides and says, and that a fold stays in this
@@ -23,7 +23,7 @@ async function load() {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => void storage.set(key, value),
   })
-  const [{ Sidebar }, { fold }, { initialState }] = await Promise.all([import('../src/inspect/app/sidebar.tsx'), import('../src/inspect/app/folds.ts'), import('../src/inspect/app/store.ts')])
+  const [{ Sidebar }, { fold }, { initialState }] = await Promise.all([import('../inspector/sidebar.tsx'), import('../inspector/folds.ts'), import('../inspector/store.ts')])
   const me = { actor: 'local:user:ada', principal: 'local:user:ada', kind: 'person', handle: 'ada', name: 'Ada', avatar: null, profile: null, expiresAt: null, can: {} } as Me
   const paths = ['general', 'teams/all', 'teams/web/bugs', 'teams/web/deploys', 'ops/alerts']
   /**

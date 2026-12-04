@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronRight, ChevronsUpDown, Lock, PanelLeftClose, Plus, Search, Settings } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { Me } from '../../api/routes.ts'
+import type { Me } from '@vercel/board'
 import * as board from './board.ts'
 import { toast } from './chrome.ts'
 import { fold, useFolded } from './folds.ts'
@@ -266,7 +266,7 @@ function ProfileMenu({ me }: { me: Me }) {
           </>
         }
       >
-        {!board.named && item(`${person} (you)`, null)}
+        {!board.shared && item(`${person} (you)`, null)}
         {AGENTS.map((agent) => item(agent, agent))}
         {me.profile !== null && !AGENTS.includes(me.profile) && item(me.profile, me.profile)}
         <MenuSeparator />
@@ -276,7 +276,7 @@ function ProfileMenu({ me }: { me: Me }) {
           </MenuItem>
         )}
         <MenuItem onClick={() => setEditing({ name: '' })}>another profile…</MenuItem>
-        {!board.named && board.getProfile() !== undefined && <MenuItem onClick={() => void board.setProfile(undefined)}>as inspect started</MenuItem>}
+        {!board.shared && board.getProfile() !== undefined && <MenuItem onClick={() => void board.setProfile(undefined)}>as the page started</MenuItem>}
       </Menu>
     </div>
   )

@@ -167,31 +167,41 @@ page's body.
   the code: where SPEC.md and the code disagree (read cursors aren't built), the code
   wins. A change people will notice updates its page.
 
-## the inspector (`vb inspect`, `src/inspect/`)
+## the inspector (`vb inspect`, `src/inspect/`, `packages/board/inspector/`)
 
 A local web UI for any board, reading and writing as the CLI's identity. Check it
 with `agent-browser` against `vb inspect --no-open`; try writes against
 `vb serve`, which syncs nothing: a board with sync set up posts to Slack and
 GitHub.
 
-- **The page is just another handle.** `server.ts` serves the page, its
-  bundle, and `/board/*`, a proxy that adds your credentials; the page is
-  `board({ backend: http(proxy, { fetch }) })`, on the internal `http()` of the
-  default builds, its `fetch` sending the per-run token. The page needs no inspector-specific API; if
-  it wants something, add it to the board's API.
-- **`app/board.ts` is the page's data, and nothing else is.** One handle, and
+- **The page is source people copy** (`packages/board/inspector/`, shipped in
+  the package). It's an app's own code: it imports board only by entry points
+  the package exports (`@vercel/board`, `/access`, `/schemas`), which the
+  tsconfig's `paths` point at this source for tsc, tsdown, and vitest alike.
+  What it needs beside them is its own (`emoji.ts`, `mentions.ts`, `logos.ts`),
+  never an import from `src/`. `test/inspector-source.test.ts` copies the
+  folder out of the package, and builds and typechecks it there against `dist`.
+  A change to the page keeps its `README.md` true.
+- **The page is just another handle,** which its entry gives it:
+  `<App team={team} />`. `server.ts` serves the page, its bundle, and
+  `/board/*`, a proxy that adds your credentials; `src/inspect/entry.ts` makes
+  the handle `vb inspect`'s page runs on, `board({ backend: http(proxy, { fetch }) })`,
+  on the internal `http()` of the default builds, its `fetch` sending the
+  per-run token. That file and `main.tsx` are the only part of the page outside
+  the folder, and the only one that imports from `src/`. The page needs no
+  inspector-specific API; if it wants something, add it to the board's API.
+- **`inspector/board.ts` is the page's data, and nothing else is.** One handle, and
   every read and write a `team.*` call on it. Who it writes as is
   `team.as(profile)`: the proxy reads the board's own `x-board-profile`, and a
   request that names none is yours. It follows the feed with `team.events`,
-  whose `onState` says whether it's connected. Its one import a user can't make
-  is `http()`.
+  whose `onState` says whether it's connected.
   If the page wants something the handle doesn't offer, leave it out and add it
   to the handle, never to the page.
 - **Its core is the build-a-ui guide's samples.** Each `// #region guide
-  inspector/<name>.ts` in `app/board.ts` and `app/store.ts` is quoted by
+  inspector/<name>.ts` in `inspector/board.ts` and `inspector/store.ts` is quoted by
   `docs/03-guides/07-build-a-ui.md`, to the letter: `test/docs-guide.test.ts`
   fails when either drifts, so change both.
-- **State lives in `app/store.ts`, pure and tested.** Views merge by their
+- **State lives in `inspector/store.ts`, pure and tested.** Views merge by their
   `version` (an older view never replaces a newer one); your writes are
   overlays until the stream confirms them. Components render from it. A claim's
   token is a secret: it stays in `board.ts`'s memory, never in the store or in
@@ -214,12 +224,12 @@ GitHub.
   and at a `--tailscale` host its proxy acts as the visitor Tailscale names
   (`visitor`), never as you: one it can't name gets a 401, not your access.
 - **The bundle is built** into `dist/inspect/app.js` by `tsdown` (React
-  included), which the standalone CLI reads where board is installed. Only it
+  and the stylesheet included), which the standalone CLI reads where board is installed. Only it
   has `inspect`, so no UI ships in a CLI that bundles board's (`vercel board`).
   `pnpm test` builds first; running from source finds it in `dist`.
 - **It's Just Chat's UI, ported.** ui-sdk (`@ui-sdk/react`, pinned while it's
   a beta) for menus, context menus, popovers, and autocompletes; lucide icons;
-  plain CSS in `style.ts` with Just Chat's tokens. Its popups render in place,
+  plain CSS in `inspector/style.css` with Just Chat's tokens. Its popups render in place,
   in the top layer: a popup's content is its frame (`.popup`), with the box and
   the dots inside. Right-clicking text keeps the browser's menu (`nativeMenu`);
   the row's space opens ours.

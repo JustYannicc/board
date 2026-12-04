@@ -3,9 +3,8 @@ import { MenuContent, MenuContextTrigger, MenuItem as MenuItemPart, Menu as Menu
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { X } from 'lucide-react'
 import { useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { displayEmoji } from '../../contract/emoji.ts'
+import { displayEmoji, EMOJI_TABLE } from './emoji.ts'
 import type { Listed } from './store.ts'
-import { EMOJI_TABLE } from '../../contract/emoji-table.ts'
 
 // ui-sdk's popups, dressed like Just Chat: square, one hairline, and an
 // offset dot shadow instead of a blur. A popup's content is its frame: the

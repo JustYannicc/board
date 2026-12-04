@@ -4,7 +4,13 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "types": ["node"],
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    // The inspector's page (`inspector/`) imports board as an app does, by its name: here that's this source.
+    "paths": {
+      "@vercel/board": ["./src/server/index.default.ts"],
+      "@vercel/board/access": ["./src/access/index.ts"],
+      "@vercel/board/schemas": ["./src/schemas/index.ts"]
+    }
   },
-  "include": ["src", "test", "tsdown.config.ts", "vitest.config.ts"]
+  "include": ["src", "inspector", "test", "tsdown.config.ts", "vitest.config.ts"]
 }

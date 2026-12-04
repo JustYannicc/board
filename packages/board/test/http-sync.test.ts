@@ -10,7 +10,7 @@ import { REGISTRY_SESSION } from '../src/contract/contract.ts'
 import { board } from '../src/server/index.ts'
 import { http } from '../src/backend-http/index.ts'
 import { vb } from '../src/cli/embedded.ts'
-import { continues, sourcePlatform } from '../src/inspect/app/store.ts'
+import { continues, sourcePlatform } from '../inspector/store.ts'
 import type { MessageView } from '../src/api/routes.ts'
 
 /** The support project, a sync elsewhere: it registers its sync entries on the team's board, and imports and records through its sync routes. */

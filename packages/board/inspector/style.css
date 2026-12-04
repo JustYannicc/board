@@ -1,9 +1,8 @@
-/**
+/*
  * Just Chat's look: mono, quiet, one accent, hairlines only under headers.
  * The default cursor everywhere but text; buttons never get a pointer; nothing
  * scrolls smoothly; hovers are instant.
  */
-export const CSS = `
 :root {
   --bg: #fafafa;
   --bright: #040404;
@@ -487,7 +486,7 @@ button.file:hover { background: var(--shade-hover); color: var(--bright); }
 .task-line, .task-head { display: flex; flex-wrap: wrap; align-items: center; margin-left: -15px; clip-path: inset(0 0 0 15px); }
 /* Each item carries its own separator, and the row clips the ones at its left edge: none starts a line. */
 .task-line > *, .task-head > * { position: relative; padding-left: 15px; }
-.task-line > *::before, .task-head > *::before { content: '\\00b7'; position: absolute; left: 4px; color: var(--faint); font-weight: 400; }
+.task-line > *::before, .task-head > *::before { content: '\00b7'; position: absolute; left: 4px; color: var(--faint); font-weight: 400; }
 .task-line { margin-top: 3px; color: var(--muted); font-size: 12px; }
 .task-note { color: var(--dim); overflow-wrap: anywhere; }
 .lease { font-variant-numeric: tabular-nums; }
@@ -665,4 +664,3 @@ button.file:hover { background: var(--shade-hover); color: var(--bright); }
 @media (pointer: coarse) {
   input, textarea, select { font-size: 16px !important; }
 }
-`

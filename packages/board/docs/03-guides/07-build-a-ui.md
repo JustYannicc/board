@@ -25,7 +25,9 @@ you call it.
 
 [`vb inspect`](02-inspector.md) is built from the same calls. Its page holds
 the handle itself and reaches the board through a proxy the CLI runs on your
-machine. The samples named `inspector/` below are its code, as it ships.
+machine. The samples named `inspector/` below are its code, as it ships. All of
+it is in the package, to
+[copy and start from](02-inspector.md#start-from-its-source).
 
 ## Read
 

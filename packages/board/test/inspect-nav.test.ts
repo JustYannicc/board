@@ -13,7 +13,7 @@ const go = (to: string) => {
   address.search = at === -1 ? '' : to.slice(at)
 }
 
-let nav: typeof import('../src/inspect/app/nav.tsx')
+let nav: typeof import('../inspector/nav.tsx')
 
 beforeAll(async () => {
   vi.stubGlobal('document', { querySelector: () => null })
@@ -21,7 +21,7 @@ beforeAll(async () => {
   vi.stubGlobal('history', { pushState, replaceState })
   vi.stubGlobal('dispatchEvent', heard)
   vi.stubGlobal('PopStateEvent', class extends Event {})
-  nav = await import('../src/inspect/app/nav.tsx')
+  nav = await import('../inspector/nav.tsx')
 })
 
 beforeEach(() => {
@@ -29,6 +29,21 @@ beforeEach(() => {
   pushState.mockClear()
   replaceState.mockClear()
   heard.mockClear()
+})
+
+describe("the inspector's page, served under a path", () => {
+  it("moves under the path it's mounted at, and knows its own path there", () => {
+    nav.mountAt('/board/')
+    try {
+      nav.navigate('/c/dev')
+      expect(pushState).toHaveBeenCalledWith(null, '', '/board/c/dev')
+      // It's there now, so going there again is no move.
+      nav.navigate('/c/dev')
+      expect(pushState).toHaveBeenCalledTimes(1)
+    } finally {
+      nav.mountAt('')
+    }
+  })
 })
 
 describe("the inspector's page, pointing at a message", () => {

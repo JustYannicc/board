@@ -1,6 +1,5 @@
-import type { Discovery, MessageView, PrincipalView, ScheduleView } from '../../api/routes.ts'
-import { replaceMentions } from '../../contract/mentions.ts'
-import type { ScheduleTiming } from '../../server/index.default.ts'
+import type { Discovery, MessageView, PrincipalView, ScheduleTiming, ScheduleView } from '@vercel/board'
+import { replaceMentions } from './mentions.ts'
 
 // How the page says things: names, times, and sizes. Each is a few lines any UI on a board writes
 // for itself, so the page keeps its own rather than reaching into the package for the CLI's.
@@ -185,7 +184,7 @@ export type Notice = { title: string; body: string; icon?: string; tag: string }
  * replaces the one shown with it before (WHATWG Notifications, "show steps").
  */
 export function notice(message: MessageView, names: Record<string, string>, board: string): Notice {
-  const text = replaceMentions(message.text, (token) => (token.kind === 'actor' ? `@${names[token.actor] ?? token.actor}` : null))
+  const text = replaceMentions(message.text, (mention) => (mention.kind === 'actor' ? `@${names[mention.actor] ?? mention.actor}` : null))
   const avatar = message.author?.avatar
   return {
     title: `${authorName(message)} in #${message.channel}`,

@@ -53,6 +53,7 @@ try {
   assert.equal(cli.trim(), manifest.version)
   await readFile(join(directory, 'node_modules/@vercel/board/docs/index.md'))
   await readFile(join(directory, 'node_modules/@vercel/board/dist/inspect/app.js'))
+  await readFile(join(directory, 'node_modules/@vercel/board/inspector/App.tsx'))
 } finally {
   await rm(directory, { recursive: true, force: true })
 }

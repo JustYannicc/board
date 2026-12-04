@@ -1,6 +1,6 @@
 import { Braces } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { BlockView, SchemaView } from '../../api/routes.ts'
+import type { BlockView, SchemaView } from '@vercel/board'
 import * as board from './board.ts'
 import { Link } from './nav.tsx'
 import { blockFields } from './store.ts'

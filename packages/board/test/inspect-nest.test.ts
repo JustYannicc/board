@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEEPEST, groupsOver, held, nest, type Group } from '../src/inspect/app/nest.ts'
+import { DEEPEST, groupsOver, held, nest, type Group } from '../inspector/nest.ts'
 
 // The sidebar's channels as the tree their paths make: which group each channel is under, what each
 // group is called, and in what order.

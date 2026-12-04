@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { find, places } from '../src/inspect/app/places.ts'
+import { find, places } from '../inspector/places.ts'
 
 // Going somewhere by name in the inspector: what's listed with nothing typed, and what a few typed
 // letters find, in what order.

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { BoardEventView, MessageView, ScheduleView, SchemaView, TaskView } from '../src/api/routes.ts'
 import { block } from '../src/contract/blocks.ts'
-import * as store from '../src/inspect/app/store.ts'
-import { continues } from '../src/inspect/app/store.ts'
-import { boardWords, cadence, clock, laterFields, laterTiming, localInput, principalName, refusal, span, timingWords, until } from '../src/inspect/app/words.ts'
+import * as store from '../inspector/store.ts'
+import { continues } from '../inspector/store.ts'
+import { boardWords, cadence, clock, laterFields, laterTiming, localInput, principalName, refusal, span, timingWords, until } from '../inspector/words.ts'
 
 const ME = 'vercel:user:u_julian'
 

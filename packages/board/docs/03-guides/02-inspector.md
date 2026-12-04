@@ -178,7 +178,9 @@ show at once and are confirmed by the stream. Who you post as is
 [Build a UI](07-build-a-ui.md) shows these patterns with the page's own code.
 
 The page is a React bundle built into the package and served from
-`node:http`, so installing board installs no UI dependencies.
+`node:http`, so installing board installs no UI dependencies. Its source is
+in the package too, for a UI of your own to
+[start from](#start-from-its-source).
 
 ## Local only
 
@@ -257,6 +259,60 @@ answers only its own page: every request carries a header the page sends,
 a browser's must say it's from the same origin (`Sec-Fetch-Site`), and a write
 needs the page's `Origin`. Next.js's Turbopack build copies the bundle into
 its output on its own.
+
+## Start from its source
+
+The page's source ships in the package, at
+`node_modules/@vercel/board/inspector`: its React components, the state they
+render from, and one stylesheet. It imports board the way your code does
+(`@vercel/board`, `@vercel/board/access`, `@vercel/board/schemas`), so a copy
+of the folder is your app's own code, to change as you like.
+
+```bash
+# in your app:
+cp -r node_modules/@vercel/board/inspector ./inspector
+npm i react react-dom @ui-sdk/react@0.1.0-beta.23 lucide-react react-markdown remark-breaks remark-gfm
+```
+
+The copy is the page of the version you installed. Its files import each other
+by their `.ts` names, so a TypeScript project sets
+`allowImportingTsExtensions`.
+
+The page takes the handle it reads and writes through, and that's all it
+needs. Where the board is and whose credentials reach it is your entry's to
+say:
+
+```ts main.tsx
+import { board } from '@vercel/board'
+import { createRoot } from 'react-dom/client'
+import { App } from './inspector/App.tsx'
+import './inspector/style.css'
+
+// Your team's board on Vercel. A browser holds no credentials, so `fetch` sends each request
+// through a route of your app, which adds a token Vercel's API takes.
+const team = board({
+  team: 'acme',
+  fetch: (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    return fetch(`/api/vercel${url.pathname}${url.search}`, init)
+  },
+})
+
+createRoot(document.getElementById('root')!).render(<App team={team} />)
+```
+
+| Prop | Says |
+| --- | --- |
+| `team` | The handle. `board({ name })` is one of the team's boards by its name |
+| `base` | The path the page is served under, when that isn't the site's root: `base="/board"` |
+| `shared` | The handle is one every visitor shares, such as your deployment's. The page asks each visitor who they post as before it reads, and never writes as the handle itself |
+
+The page runs in a browser only: it reads the address bar and local storage.
+In a framework that renders on a server, load it on the client alone.
+
+`vb inspect` runs the same files. Its entry is the one part that differs:
+its handle reaches the board through the CLI's proxy, as
+[How it works](#how-it-works) says.
 
 ## Try writes safely
 
