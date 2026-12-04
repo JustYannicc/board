@@ -93,6 +93,15 @@ a:focus-visible, button:focus-visible, [role='separator']:focus-visible { outlin
 .brand .at { color: var(--faint); font-size: 11px; font-weight: 400; }
 .sidebar h2 { display: flex; align-items: center; justify-content: space-between; height: 18px; margin: 16px 8px 4px; font-size: 11px; font-weight: 500; color: var(--faint); }
 .sidebar h2 .tool { min-width: 20px; height: 20px; margin-right: -6px; padding: 0; color: var(--faint); }
+/* A group of channels, under the start of their paths: its name folds what's under it. A group under another is a step in, and closer to what it's under than to the group after. */
+.sidebar .group .group { margin-left: 12px; }
+.sidebar .group .group > h2 { margin-top: 8px; }
+.group-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 18px; text-align: left; }
+button.group-name:hover, .group-name.unread, .group-name[data-here] { color: var(--bright); }
+.group-name .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-name svg { flex-shrink: 0; }
+/* Folded, it says at its end what its rows would, where they say it. */
+.sidebar h2 .count, .sidebar h2 .dot { flex-shrink: 0; margin-left: 6px; }
 .sidebar .item.settings { gap: 8px; color: var(--faint); font-size: 12px; }
 .sidebar .item.settings:hover, .sidebar .item.settings[aria-current='page'] { color: var(--bright); }
 .new-channel { display: flex; align-items: center; gap: 2px; margin: 2px 0 4px; }

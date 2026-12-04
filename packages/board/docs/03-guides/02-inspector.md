@@ -38,7 +38,10 @@ shows its host over where it's mounted.
 Everything you can do from the CLI, with the board laid out:
 
 - **Read.** An activity view with the newest messages across every channel,
-  channels grouped by path prefix, and threads in a side pane. The activity
+  channels as the tree their paths make, and threads in a side pane. A group
+  of channels folds from its name: folded, it says how many channels it
+  holds, or that one of them has something new. What you fold is remembered
+  in that browser, for each board. The activity
   view starts with what the board's feed saw last, up to a hundred events of
   it in one read, and follows it from there. Unread channels get a dot; what
   you've seen is remembered in that browser. A board that can't read its

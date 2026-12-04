@@ -1,10 +1,12 @@
-import { Check, ChevronsUpDown, Lock, PanelLeftClose, Plus, Settings } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import type { ChannelView, Me } from '../../api/routes.ts'
+import { Check, ChevronDown, ChevronRight, ChevronsUpDown, Lock, PanelLeftClose, Plus, Settings } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { Me } from '../../api/routes.ts'
 import * as board from './board.ts'
 import { toast } from './chrome.ts'
+import { fold, useFolded } from './folds.ts'
 import { Avatar } from './message.tsx'
 import { Link, navigate, type Route } from './nav.tsx'
+import { groupOf, groupsOver, held, nest, type Group } from './nest.ts'
 import { openTasks, type State } from './store.ts'
 import { ContextMenuArea, Menu, MenuItem, MenuSeparator } from './ui.tsx'
 import { boardWords, shownName } from './words.ts'
@@ -42,19 +44,84 @@ function useSeen(state: State, current: Route): Record<string, number> {
 
 export function Sidebar({ state, current, onCollapse }: { state: State; current: Route; onCollapse: () => void }) {
   const seen = useSeen(state, current)
+  // Where this browser keeps what's yours on this board: the same place what you've seen is kept.
+  const here = state.discovery?.url ?? location.host
+  const folded = useFolded(here)
+  // The channels as the tree their paths make (`nest.ts`). The channels under no path lead it, under `channels`, which is there before any is: it's where one is made.
   const groups = useMemo(() => {
-    const out = new Map<string, ChannelView[]>()
-    for (const channel of Object.values(state.channels).sort((a, b) => a.path.localeCompare(b.path))) {
-      const at = channel.path.lastIndexOf('/')
-      const group = at === -1 ? 'channels' : channel.path.slice(0, at)
-      out.set(group, [...(out.get(group) ?? []), channel])
-    }
-    return [...out]
+    const tree = nest(Object.keys(state.channels))
+    return tree[0]?.path === '' ? tree : [{ path: '', label: '', channels: [], groups: [] }, ...tree]
   }, [state.channels])
+  const active = current.view === 'channel' ? current.channel : null
+  // Only where the board keeps a channel's last position: Vercel's API doesn't.
+  const unread = (path: string) => path !== active && (state.channels[path]?.lastIndex ?? 0) > (seen[path] ?? Number.POSITIVE_INFINITY)
   const open = openTasks(state)
   const where = boardWords(state.discovery)
   const [adding, setAdding] = useState(false)
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast(`copied ${text}`))
+  const row = (path: string) => {
+    const channel = state.channels[path]!
+    const news = unread(path)
+    return (
+      <ContextMenuArea
+        key={path}
+        menu={
+          <>
+            <MenuItem onClick={() => copy(path)}>copy name</MenuItem>
+            <MenuItem onClick={() => copy(`vb read ${path}`)}>copy vb read command</MenuItem>
+          </>
+        }
+      >
+        <Link to={`/c/${path}`} className={`item${news ? ' unread' : ''}`} current={path === active} title={path}>
+          <span className="name">#{path.slice(path.lastIndexOf('/') + 1)}</span>
+          {news ? <i className="dot" /> : channel.threads !== undefined ? <span className="count">{channel.threads}</span> : null}
+        </Link>
+      </ContextMenuArea>
+    )
+  }
+  /**
+   * A group of channels under its name, which folds it: its channels, then the groups under it, each
+   * drawn the same way a step in. Folded, it says what the rows under it would: that something there
+   * is new, or else how many channels it holds, and that you're in one of them.
+   */
+  const group = (one: Group): ReactNode => {
+    const under = held(one)
+    const shut = under.length > 0 && folded.includes(one.path)
+    const news = shut && under.some(unread)
+    return (
+      <section key={one.path} className="group">
+        <h2>
+          {under.length > 0 ? (
+            <button
+              type="button"
+              className={`group-name${news ? ' unread' : ''}`}
+              aria-expanded={!shut}
+              data-here={(shut && active !== null && under.includes(active)) || undefined}
+              title={one.path || undefined}
+              onClick={() => fold(here, [one.path], !shut)}
+            >
+              <span className="name">{one.label || 'channels'}</span>
+              {shut ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+            </button>
+          ) : (
+            <span className="group-name">
+              <span className="name">{one.label || 'channels'}</span>
+            </span>
+          )}
+          {shut && (news ? <i className="dot" /> : <span className="count">{under.length}</span>)}
+          {one.path === '' && (
+            <button className="tool" title="new channel" onClick={() => setAdding(true)}>
+              <Plus size={12} />
+            </button>
+          )}
+        </h2>
+        {/* A channel is listed where it was made: the groups you folded over it open for it. */}
+        {one.path === '' && adding && <NewChannel onDone={() => setAdding(false)} onMade={(path) => fold(here, groupsOver(groupOf(path)), false)} />}
+        {!shut && one.channels.map(row)}
+        {!shut && one.groups.map(group)}
+      </section>
+    )
+  }
   return (
     <div className="sidebar-col">
       <div className="brand">
@@ -74,39 +141,7 @@ export function Sidebar({ state, current, onCollapse }: { state: State; current:
           <span className="name">tasks</span>
           {open !== null && open > 0 && <span className="count">{open}</span>}
         </Link>
-        <h2>
-          channels
-          <button className="tool" title="new channel" onClick={() => setAdding(true)}>
-            <Plus size={12} />
-          </button>
-        </h2>
-        {adding && <NewChannel onDone={() => setAdding(false)} />}
-        {groups.map(([group, channels]) => (
-          <section key={group}>
-            {group !== 'channels' && <h2>{group}</h2>}
-            {channels.map((channel) => {
-              const active = current.view === 'channel' && current.channel === channel.path
-              // Only where the board keeps a channel's last position: Vercel's API doesn't.
-              const unread = !active && (channel.lastIndex ?? 0) > (seen[channel.path] ?? Number.POSITIVE_INFINITY)
-              return (
-                <ContextMenuArea
-                  key={channel.path}
-                  menu={
-                    <>
-                      <MenuItem onClick={() => copy(channel.path)}>copy name</MenuItem>
-                      <MenuItem onClick={() => copy(`vb read ${channel.path}`)}>copy vb read command</MenuItem>
-                    </>
-                  }
-                >
-                  <Link to={`/c/${channel.path}`} className={`item${unread ? ' unread' : ''}`} current={active} title={channel.path}>
-                    <span className="name">#{channel.path.slice(channel.path.lastIndexOf('/') + 1)}</span>
-                    {unread ? <i className="dot" /> : channel.threads !== undefined ? <span className="count">{channel.threads}</span> : null}
-                  </Link>
-                </ContextMenuArea>
-              )
-            })}
-          </section>
-        ))}
+        {groups.map(group)}
       </div>
       <div className="sidebar-foot">
         <Link to="/settings/access" className="item settings" current={current.view === 'settings'}>
@@ -120,7 +155,7 @@ export function Sidebar({ state, current, onCollapse }: { state: State; current:
 }
 
 /** A channel, made before anything posts to it. Private closes it to everyone but you. */
-function NewChannel({ onDone }: { onDone: () => void }) {
+function NewChannel({ onDone, onMade }: { onDone: () => void; onMade: (path: string) => void }) {
   const [closed, setClosed] = useState(false)
   return (
     <form
@@ -129,7 +164,7 @@ function NewChannel({ onDone }: { onDone: () => void }) {
         event.preventDefault()
         const path = new FormData(event.currentTarget).get('path')?.toString().trim().replace(/^#/, '')
         if (!path) return onDone()
-        void board.createChannel(path, closed ? { private: true } : {}).then((made) => made && navigate(`/c/${path}`))
+        void board.createChannel(path, closed ? { private: true } : {}).then((made) => made && (onMade(path), navigate(`/c/${path}`)))
         onDone()
       }}
       onKeyDown={(event) => event.key === 'Escape' && onDone()}
