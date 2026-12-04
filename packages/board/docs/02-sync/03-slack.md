@@ -225,6 +225,11 @@ as written. `vb read` and `vb inspect` quote each one under the message.
 - With no unfurl yet, the board reads the message itself, but only from a public
   channel the app is already in. A link it can't read keeps why
   (`private_channel`, `not_in_channel`) until an unfurl fills it in.
+- A preview someone removes in Slack is removed on the board too. The link
+  stays, with `preview_removed` in place of its snapshot, and the board doesn't
+  read the message itself. `vb read` and `vb inspect` show nothing under the
+  message for it. It stays that way through later edits, until Slack shows a
+  preview again.
 - A forwarded message links the message it shares, with a snapshot of it. A
   forward with no text of its own imports as the shared message, quoted, with
   its link: `> **Ada**: deploys are down`.

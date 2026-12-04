@@ -43,6 +43,8 @@ export const Link = z.object({
   unavailable: z.string().max(300).nullable(),
 })
 export type Link = z.infer<typeof Link>
+/** Why a link has no snapshot once whoever posted it took its preview away on the platform. */
+export const PREVIEW_REMOVED = 'preview_removed'
 export const LINKS_PER_MESSAGE_MAX = 10
 /** The most platform users one message introduces to the board by mentioning them. */
 export const MENTIONED_PER_MESSAGE_MAX = 50
@@ -82,6 +84,8 @@ export const ExternalLink = z.object({
   thread: ExternalTarget,
   message: z.string().min(1).max(300),
   snapshot: LinkSnapshot.nullable(),
+  /** Whoever posted the link took its preview away on the platform: the board drops its snapshot, and reads none itself. */
+  previewRemoved: z.boolean().optional(),
 })
 export type ExternalLink = z.infer<typeof ExternalLink>
 

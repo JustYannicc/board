@@ -292,11 +292,106 @@ describe('slack message links', () => {
     await vi.waitFor(async () => expect((await messages(julian))[0]!.links.map((link) => link.snapshot?.text ?? link.unavailable)).toEqual(['public root', 'shown to the channel by Slack']))
   })
 
+  it("drops a link's snapshot when whoever posted it removes the preview in Slack, and reads nothing in its place", async () => {
+    // C9 is public and the app is in it: the board could read the message itself, and mustn't.
+    const replies = vi.fn(async () => ({ messages: [{ ts: TS, user: 'U_ADA', text: 'deploys are down' }] }))
+    const { board, webhook } = setup({ replies, info: joined })
+    const julian = caller(board.fetch, await personToken())
+    const id = '1791322999.000030'
+    const text = `see <${permalink('C9')}>`
+    const unfurl = { is_msg_unfurl: true, channel_id: 'C9', ts: TS, author_name: 'Ada', text: 'deploys are down' }
+    const linker = async () => (await messages(julian)).find((message) => message.text.includes(permalink('C9')))!
+    await webhook(linking(id, permalink('C9'), [unfurl]))
+    await vi.waitFor(async () => expect((await linker())?.links[0]?.snapshot).toMatchObject({ author: 'Ada', text: 'deploys are down' }))
+
+    // Slack says so as a change that keeps the text and has the preview no more.
+    const removed = { type: 'event_callback', event: {
+      type: 'message', subtype: 'message_changed', channel: 'C1', event_ts: '1791323001.000100',
+      message: { type: 'message', ts: id, user: 'U_JB', text },
+      previous_message: { type: 'message', ts: id, user: 'U_JB', text, attachments: [unfurl] },
+    } }
+    expect((await webhook(removed)).status).toBe(200)
+    await webhook(removed) // Slack retries: once is enough
+    const bare = [{ url: permalink('C9'), message: null, snapshot: null, unavailable: 'preview_removed' }]
+    await vi.waitFor(async () => expect((await linker()).links).toEqual(bare))
+    expect(await linker()).toMatchObject({ text, editedAt: null }) // what it links to changed, the text didn't
+    const events = (await julian('GET', '/events?channel=firehose&after=0')).body.events as { type: string }[]
+    expect(events.map((e) => e.type)).toEqual(['message.posted', 'message.linked'])
+
+    // An edit that keeps the link keeps it bare. The message after it lands once the edit is all in.
+    const edited = `look at <${permalink('C9')}>`
+    await webhook({ type: 'edit', threadId: `slack:C1:${id}`, id, text: `look at ${permalink('C9')}`, user: 'U_JB' })
+    await webhook({ type: 'message', threadId: 'slack:C1:1791323002.000001', id: '1791323002.000001', text: 'after the edit', user: 'U_JB' })
+    await vi.waitFor(async () => expect((await messages(julian)).map((message) => message.text)).toEqual([edited, 'after the edit']))
+    expect((await linker()).links).toEqual(bare)
+    expect(replies).not.toHaveBeenCalledWith(expect.objectContaining({ channel: 'C9' }))
+
+    // Slack shows the preview again: so does the board.
+    await webhook({ type: 'event_callback', event: {
+      type: 'message', subtype: 'message_changed', channel: 'C1',
+      message: { type: 'message', ts: id, user: 'U_JB', text: edited, attachments: [unfurl] },
+      previous_message: { type: 'message', ts: id, user: 'U_JB', text: edited },
+    } })
+    await vi.waitFor(async () => expect((await linker()).links).toEqual([{ url: permalink('C9'), message: null, unavailable: null, snapshot: expect.objectContaining({ author: 'Ada', text: 'deploys are down' }) }]))
+  })
+
+  it('shows a preview again when Slack does, after one that came a moment late was removed', async () => {
+    const { board, webhook } = setup({ replies: vi.fn(async () => { throw Object.assign(new Error('An API error occurred: not_in_channel'), { data: { error: 'not_in_channel' } }) }), info: joined })
+    const julian = caller(board.fetch, await personToken())
+    const id = '1791322999.000032'
+    const text = `see <${permalink('C9')}>`
+    const unfurl = { is_msg_unfurl: true, channel_id: 'C9', ts: TS, author_name: 'Ada', text: 'deploys are down' }
+    const shown = async () => (await messages(julian))[0]?.links.map((link) => link.snapshot?.text ?? link.unavailable)
+    // Slack's change that adds the preview, and the one that takes it away: each with its own stamp, as Slack sends them.
+    const changed = (event_ts: string, now: unknown[], before: unknown[]) => ({ type: 'event_callback', event: {
+      type: 'message', subtype: 'message_changed', channel: 'C1', event_ts,
+      message: { type: 'message', ts: id, user: 'U_JB', text, ...(now.length ? { attachments: now } : {}) },
+      previous_message: { type: 'message', ts: id, user: 'U_JB', text, ...(before.length ? { attachments: before } : {}) },
+    } })
+    await webhook(linking(id, permalink('C9')))
+    await vi.waitFor(async () => expect(await shown()).toEqual(['not_in_channel']))
+    await webhook(changed('1791323001.000001', [unfurl], []))
+    await vi.waitFor(async () => expect(await shown()).toEqual(['deploys are down']))
+    await webhook(changed('1791323002.000001', [], [unfurl]))
+    await vi.waitFor(async () => expect(await shown()).toEqual(['preview_removed']))
+    // The same preview as the first time, in a new change: not a retry of the first.
+    const again = changed('1791323003.000001', [unfurl], [])
+    await webhook(again)
+    await vi.waitFor(async () => expect(await shown()).toEqual(['deploys are down']))
+    // Its retry changes nothing, and the next removal still lands.
+    await webhook(again)
+    await webhook(changed('1791323004.000001', [], [unfurl]))
+    await vi.waitFor(async () => expect(await shown()).toEqual(['preview_removed']))
+    const events = (await julian('GET', '/events?channel=firehose&after=0')).body.events as { type: string }[]
+    expect(events.map((e) => e.type)).toEqual(['message.posted', 'message.linked', 'message.linked', 'message.linked', 'message.linked'])
+  })
+
+  it('keeps the previews that stay when one is removed', async () => {
+    const { board, webhook } = setup({ replies: vi.fn(async () => ({ messages: [] })), info: joined })
+    const julian = caller(board.fetch, await personToken())
+    const id = '1791322999.000031'
+    const other = '1791322095.000777'
+    const text = `see <${permalink('C9')}> and <${permalink('C9', other)}>`
+    const first = { is_msg_unfurl: true, channel_id: 'C9', ts: TS, author_name: 'Ada', text: 'deploys are down' }
+    const second = { is_msg_unfurl: true, channel_id: 'C9', ts: other, author_name: 'Grace', text: 'back up' }
+    const shown = async () => (await messages(julian))[0]?.links.map((link) => link.snapshot?.text ?? link.unavailable)
+    await webhook({ type: 'message', threadId: `slack:C1:${id}`, id, text: `see ${permalink('C9')} and ${permalink('C9', other)}`, user: 'U_JB', raw: { ts: id, text, attachments: [first, second] } })
+    await vi.waitFor(async () => expect(await shown()).toEqual(['deploys are down', 'back up']))
+    await webhook({ type: 'event_callback', event: {
+      type: 'message', subtype: 'message_changed', channel: 'C1', event_ts: '1791323001.000200',
+      message: { ts: id, user: 'U_JB', text, attachments: [second] },
+      previous_message: { ts: id, user: 'U_JB', text, attachments: [first, second] },
+    } })
+    await vi.waitFor(async () => expect(await shown()).toEqual(['preview_removed', 'back up']))
+  })
+
   it('quotes linked messages under the message in `vb read`', () => {
     const base = { id: '7', version: 7, revision: 7, channel: 'dev', text: 'see these', re: '6', replyTo: null, thread: 't', labels: {}, reactions: {}, noSync: false, origin: null, from: 'slack', blocks: [], createdAt: new Date().toISOString(), editedAt: null, deleted: false, undelivered: {}, attachments: [], author: null, by: { actor: 'slack:user:U_JB', principal: 'slack:user:U_JB', profile: null } }
     const view = { ...base, links: [
       { url: permalink('C1'), message: '5', unavailable: null, snapshot: { author: 'Ada', text: 'export is broken\nsince monday', createdAt: null, files: [{ name: 'shot.png', url: null }] } },
       { url: permalink('C9'), message: null, snapshot: null, unavailable: 'not_in_channel' },
+      // Its preview was removed in Slack: nothing under the message, as there.
+      { url: permalink('C8'), message: null, snapshot: null, unavailable: 'preview_removed' },
     ] } satisfies MessageView
     expect(formatMessage(view, { reply: true }).split('\n').slice(2)).toEqual([
       `    ↪ Ada · #5 · ${permalink('C1')}`,

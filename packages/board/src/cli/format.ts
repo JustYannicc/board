@@ -4,6 +4,7 @@ import { fileSize } from '../contract/files.ts'
 import { byVercelBot, displayText } from '../contract/bots.ts'
 import { extractMentions, isEmail, replaceMentions } from '../contract/mentions.ts'
 import { findBlocks } from '../contract/blocks.ts'
+import { PREVIEW_REMOVED } from '../contract/external.ts'
 import { shownName, type Via } from '../contract/profiles.ts'
 import type { CheckResult, ConformanceReport } from '../conformance/index.ts'
 
@@ -109,8 +110,12 @@ function shownText(message: Pick<MessageView, 'text' | 'by' | 'blocks' | 'from' 
 /** Lines of a linked message an embed shows before it trails off. */
 const EMBED_LINES = 12
 
-/** A linked platform message, quoted under the message that links it, or why the board couldn't read it. */
+/**
+ * A linked platform message, quoted under the message that links it, or why the board couldn't read it.
+ * One whose preview was removed where it was posted shows nothing, as there: the link is in the text.
+ */
 function embed(link: NonNullable<MessageView['links']>[number], pad: string): string[] {
+  if (!link.snapshot && link.unavailable === PREVIEW_REMOVED) return []
   if (!link.snapshot) return [`${pad}↪ ${link.url} (couldn't read it: ${link.unavailable ?? 'unknown'})`]
   const { author, text, files } = link.snapshot
   const lines = text.trim() ? text.trim().split('\n') : []

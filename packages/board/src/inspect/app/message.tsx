@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm'
 import { LOGOS } from '../../contract/logos.ts'
 import type { MessageView, SchemaView } from '../../api/routes.ts'
 import { displayEmoji } from '../../contract/emoji.ts'
+import { PREVIEW_REMOVED } from '../../contract/external.ts'
 import type { Attachment } from '../../server/index.default.ts'
 import { BlockCard } from './blocks.tsx'
 import * as board from './board.ts'
@@ -118,13 +119,15 @@ function Body({ m, schemas, names }: { m: MessageView; schemas: SchemaView[] | n
 
 /**
  * The platform messages a message links to (Slack permalinks), quoted under it:
- * what each said when the link arrived, or why the board couldn't read it.
+ * what each said when the link arrived, or why the board couldn't read it. One whose
+ * preview was removed where it was posted shows nothing, as there: the link is in the text.
  */
 export function Links({ items }: { items: MessageView['links'] }) {
-  if (!items?.length) return null
+  const shown = (items ?? []).filter((link) => link.snapshot || link.unavailable !== PREVIEW_REMOVED)
+  if (!shown.length) return null
   return (
     <div className="links">
-      {items.map((link) => (
+      {shown.map((link) => (
         <div key={link.url} className="link-embed">
           <div className="link-meta" {...nativeMenu}>
             {link.snapshot && <span className="author">{link.snapshot.author}</span>}

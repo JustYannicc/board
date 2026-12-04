@@ -887,10 +887,11 @@ export class SlackProvider extends ChatSyncProvider<SlackEvent> {
           throw new UnreadableError(code, `Slack refused to join ${target}: ${slackError(error)}`)
         }
       },
-      // Slack unfurls a message link a moment later, as a `message_changed` that keeps the text.
+      // Slack unfurls a message link a moment later, as a `message_changed` that keeps the text, and
+      // sends another when whoever posted the link takes its preview away.
       // Chat SDK drops those (nothing it shows changed), so they come here.
       intercept(key, _headers, body): ReceivedEvent[] {
-        let event: { type?: string; subtype?: string; channel?: string; message?: SlackMessage & { thread_ts?: string; attachments?: SlackAttachment[] }; previous_message?: { text?: string } } | undefined
+        let event: { type?: string; subtype?: string; channel?: string; event_ts?: string; message?: SlackMessage & { thread_ts?: string; attachments?: SlackAttachment[] }; previous_message?: { text?: string; attachments?: SlackAttachment[] } } | undefined
         try {
           event = (JSON.parse(body) as { event?: typeof event }).event
         } catch {
@@ -898,15 +899,21 @@ export class SlackProvider extends ChatSyncProvider<SlackEvent> {
         }
         const inner = event?.message
         if (event?.type !== 'message' || event.subtype !== 'message_changed' || !event.channel || !inner?.ts) return []
-        if (!inner.attachments?.some((att) => att.is_msg_unfurl) || inner.text !== event.previous_message?.text) return []
+        if (inner.text !== event.previous_message?.text) return []
         // Every link, unfurled or not: the event replaces the message's links, and the board
         // keeps what it already knew about the ones Slack didn't unfurl.
         const links = slackLinks(key, inner.text ?? '', inner.attachments, mrkdwn)
-        const unfurled = links.filter((link) => link.snapshot)
-        if (unfurled.length === 0) return []
+        const unfurled = inner.attachments?.some((att) => att.is_msg_unfurl) ? links.filter((link) => link.snapshot) : []
+        // A preview the message had and has no more was taken away: the board drops its copy of it.
+        const removed = slackLinks(key, inner.text ?? '', event.previous_message?.attachments, mrkdwn)
+          .filter((before) => before.snapshot && !links.some((link) => link.url === before.url && link.snapshot))
+        if (unfurled.length === 0 && removed.length === 0) return []
+        for (const link of links) if (removed.some((before) => before.url === link.url)) link.previewRemoved = true
         const thread = `${key}:${event.channel}:${inner.thread_ts ?? inner.ts}`
         return [{
-          dedupe: `unfurl:${thread}|${inner.ts}|${unfurled.map((link) => link.message).join(',')}`,
+          // Each change is its own event, by Slack's stamp for it, the same on its retries: a preview
+          // can go and come back, and the one that comes back says what the first did.
+          dedupe: `unfurl:${thread}|${inner.ts}|${event.event_ts ?? `${unfurled.map((link) => link.message).join(',')}|${removed.map((link) => link.message).join(',')}`}`,
           raw: event,
           event: {
             kind: 'edited', channel: `${key}:${event.channel}`, thread, subthread: null, message: inner.ts,

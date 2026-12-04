@@ -3232,6 +3232,11 @@ sees the snapshot, so private channels and DMs are left to Slack's unfurl, which
 checks the poster. The app doesn't join a channel to read a link. A link the
 board can't read keeps why (`private_channel`, `not_in_channel`) until an
 unfurl fills it in; an unfurl of one link keeps the others as they were. A
+preview its poster removes in Slack is a `message_changed` too, with the same
+text and the attachment gone: the link loses its snapshot and says
+`preview_removed`, which `vb read` and `vb inspect` show as nothing under the
+message. It stays so through later edits, a link to a board copy included, and
+the board reads nothing in its place, until Slack sends a preview again. A
 forwarded message is a link too: Slack sends it only as an `is_share`
 attachment, whose snapshot is the shared message. A forward with no text of its
 own imports as that message quoted (`> **Ada**: …`) with its permalink below. `vb read` and `vb inspect` quote each one under the message. Snapshots

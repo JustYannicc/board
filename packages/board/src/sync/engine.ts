@@ -2,7 +2,7 @@ import { canonicalEmoji } from '../contract/emoji.ts'
 import type { BoardClient } from '../client/client.ts'
 import { derivedId } from '../client/ids.ts'
 import type { Actor, ExternalCopy } from '../contract/folds.ts'
-import { externalMessageKey, isThreadTarget } from '../contract/external.ts'
+import { externalMessageKey, isThreadTarget, PREVIEW_REMOVED } from '../contract/external.ts'
 import type { ExternalAuthor, ExternalEvent, ExternalFile, ExternalLink, Origin } from '../contract/external.ts'
 import { fileSize, importedFileName, typeOf } from '../contract/files.ts'
 import { ATTACHMENT_BYTES_MAX, ATTACHMENTS_PER_MESSAGE_MAX, IMPORT_BYTES_MAX, MESSAGE_TEXT_MAX, toStorable, type Attachment } from '../contract/schemas.ts'
@@ -450,6 +450,12 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
     const resolved: ImportLink[] = []
     for (const link of links) {
       if (resolved.some((done) => done.url === link.url)) continue
+      // A preview whoever posted the link took away stays away, a board copy's too, until the
+      // platform sends one again: the board never reads in its place.
+      if (link.previewRemoved || (!link.snapshot && previous.some((earlier) => earlier.url === link.url && earlier.unavailable === PREVIEW_REMOVED))) {
+        resolved.push({ url: link.url, message: null, snapshot: null, unavailable: PREVIEW_REMOVED })
+        continue
+      }
       const id = (await find({ thread: link.thread, message: link.message })).message
       const copy = id === null ? null : await messageOf(id)
       if (copy && !copy.deleted && copy.channel === channel) {
