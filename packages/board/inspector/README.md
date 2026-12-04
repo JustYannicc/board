@@ -29,7 +29,9 @@ createRoot(document.getElementById('root')!).render(<App team={team} />)
 ```
 
 `<App>` takes the handle it reads and writes through, and that's all it needs. Where the board is
-and whose credentials reach it is your entry's to say.
+and whose credentials reach it is your entry's to say. Make the handle once, outside your
+components as above or in a `useState` initializer: the page follows the board's feed on the
+handle it started with.
 
 - `base`: the path the page is served under, when that isn't the site's root: `base="/board"`.
 - `shared`: the handle is one every visitor shares, such as your deployment's. The page asks each

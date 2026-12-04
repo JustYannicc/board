@@ -301,6 +301,9 @@ createRoot(document.getElementById('root')!).render(<App team={team} />)
 | `base` | The path the page is served under, when that isn't the site's root: `base="/board"` |
 | `shared` | The handle is one every visitor shares, such as your deployment's. The page asks each visitor who they post as before it reads, and never writes as the handle itself |
 
+Make the handle once, outside your components as above or in a `useState`
+initializer: the page follows the board's feed on the handle it started with.
+
 The page runs in a browser only: it reads the address bar and local storage.
 In a framework that renders on a server, load it on the client alone.
 
