@@ -142,6 +142,30 @@ URLs of ours, and `acme/web` where it needs a project. Run it against
   The claims' own promises (a lease that runs out, a fenced write) are the
   board's, and its conformance suite checks them.
 
+## inspector (`templates/inspector`)
+
+A template people fork to start a UI of their own: the inspector's page as
+source in a Next.js app, on the team's board. It stands alone as the swarm
+does: it runs the `@vercel/board` release on npm, not this checkout. Keep it
+generic.
+
+- **Its `inspector/` is the release's page, copied,** and never edited here:
+  change the page in `packages/board/inspector`. After a release, bump the
+  template's `@vercel/board` and copy again (`rm -rf inspector && cp -r
+  node_modules/@vercel/board/inspector ./inspector`). `test/copy.test.ts`
+  fails when the two differ.
+- **The browser holds no credential.** The page's handle is `board({ team,
+  api: '/api/vercel' })` in the browser (`app/in-browser.tsx`): each request
+  goes to `app/api/vercel/[...path]`, which adds the deployment's token. That route
+  sends on only the board's routes (`lib/forward.ts`), takes a write only from
+  its own page, and sends nothing while anyone can open the deployment
+  (`lib/gate.ts`, as the swarm's). Keep all three.
+- **The handle is the deployment's, so the page is `shared`:** each visitor
+  names who they post as, a profile of the deployment.
+- `pnpm test` (`node --test`) covers what the route sends on and refuses, and
+  the copy. Check the page itself on a deployment behind Vercel
+  Authentication, against a scratch board, never a team's.
+
 ## the docs (`packages/board/docs`)
 
 Markdown in the package, so it ships on npm (`files` has `docs`) and agents can
