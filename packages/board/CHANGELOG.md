@@ -1,5 +1,17 @@
 # vboard
 
+## 0.61.0
+
+### Minor Changes
+
+- 6f59104: `vb inspect` lists channels as the tree their paths make, and a group folds from its name. `teams/web/deploys` is `#deploys` under `web`, under `teams`, where it was a section called `teams/web`. A folded group says how many channels it holds, or that one of them has something new. What you fold is remembered in that browser, for each board.
+- 5a25fc1: `vb inspect` goes to a channel by name. `Cmd+K` or `Cmd+P` (`Ctrl` off a Mac) puts a field over the page, from wherever the caret is: type part of a channel's name, pick with the arrows, and `Enter` goes there. It finds the activity view, tasks, and settings too, and the search button at the top of the sidebar opens it.
+- cb8d33f: The files of a Slack message that a synced message links to come over with its preview, when the app can fetch them: each is copied to the board and named in the link's snapshot as `attachment`, `{ id, name, type, size }`, beside its Slack link. Whoever reads the message reads the copy (`vb download <id>`), and `vb read` and `vb inspect` show it as they show a message's own files. A message carries at most 10 files, its own and its links' copies together; a file past that, one over 25 MB, or one Slack won't hand to the app stays a link. A backend keeps the copy an import names in a link (`snapshot.files[].attachment`, an attachment ID) and serves it wherever the message is read: the conformance kit's `sync` group checks it.
+
+### Patch Changes
+
+- 9fc1a10: A message link's preview that someone removed in Slack stayed on the board: Slack sends the removal as a change with the same text, which nothing read. The board now drops the link's snapshot and keeps `preview_removed` in its place, which `vb read` and `vb inspect` show as nothing under the message, and it doesn't read the linked message itself. It stays that way through later edits, until Slack shows a preview again.
+
 ## 0.60.0
 
 ### Minor Changes
