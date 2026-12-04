@@ -13,7 +13,7 @@ import { board } from '../src/server/index.ts'
 import { vercel } from '../src/backend-vercel/index.default.ts'
 import { vercel as nodeVercel } from '../src/backend-vercel/index.ts'
 import { VERSION } from '../src/version.ts'
-import { as, fakeMessageboard } from './messageboard.ts'
+import { as, fakeMessageboard, VERCELS_SYNC } from './messageboard.ts'
 
 /** What `run` printed, and the exit code it answered. */
 async function capture(run: () => Promise<number>) {
@@ -798,6 +798,38 @@ describe('the embedded CLI', () => {
       // Inside www, its own key is as its sync names it.
       vi.stubEnv('VERCEL_AUTH_TOKEN', 'project:prj_www:production')
       expect(await read()).toEqual([['checkout is down', 'slack'], ['on the board', null]])
+    } finally {
+      fetching.mockRestore()
+      process.chdir(cwd)
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it("reads the thread a Slack link names, where Vercel runs the board's sync, and says the same of any link it can't", async () => {
+    const home = await isolated()
+    const api = fakeMessageboard({ slug: 'acme' })
+    // Vercel mirrors a Slack channel with alerts, and brings Ada's message and a reply in.
+    const sync = board({ backend: vercel({ team: 'team_test', api: 'http://localhost', fetch: as(api, VERCELS_SYNC) }) })
+    await sync.register({ url: null, watch: {}, sync: [{ key: 'slack-T0ACME', platform: 'slack' }] })
+    const ada = { id: 'slack-T0ACME:user:U_ADA', handle: 'ada', name: 'Ada', avatar: null, isBot: false }
+    const at = (message: string) => ({ thread: 'slack-T0ACME:C0ALERTS:1700000000.000100', subthread: null, message, context: null })
+    const root = (await sync.syncImport({ op: 'post', author: ada, from: 'slack-T0ACME', channel: 'alerts', text: 'the deploy is stuck', origin: at('1700000000.000100') })).message!
+    await sync.syncImport({ op: 'post', author: ada, from: 'slack-T0ACME', re: root, text: 'looking', origin: at('1700000050.000100') })
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => api.fetch(input, init))
+    const cwd = process.cwd()
+    process.chdir(home)
+    try {
+      const app = createApp({ appName: 'vercel board' })
+      vi.stubEnv('VERCEL_AUTH_TOKEN', 'user:u_jb')
+      const read = (link: string) => capture(() => app.run(['read', link, '--scope', 'acme', '--json']))
+      for (const link of ['https://acme.slack.com/archives/C0ALERTS/p1700000000000100', 'https://acme.slack.com/archives/C0ALERTS/p1700000050000100?thread_ts=1700000000.000100&cid=C0ALERTS']) {
+        const done = await read(link)
+        expect([done.code, done.stderr], link).toEqual([0, ''])
+        const { message, replies } = JSON.parse(done.stdout) as { message: { id: string; text: string }; replies: { text: string }[] }
+        expect([message.id, message.text, replies.map((reply) => reply.text)], link).toEqual([root, 'the deploy is stuck', ['looking']])
+      }
+      const missing = await capture(() => app.run(['read', 'https://acme.slack.com/archives/C0ALERTS/p1600000000000100', '--scope', 'acme']))
+      expect([missing.code, missing.stdout, missing.stderr]).toEqual([1, '', expect.stringMatching(/^error: Couldn't find that link's message on this board\./)])
     } finally {
       fetching.mockRestore()
       process.chdir(cwd)

@@ -315,6 +315,7 @@ const SANDBOX_ROUTES: readonly SandboxRoute[] = [
   { method: 'POST', path: '/schedules' },
   { method: 'POST', path: '/schedules/:id/cancel' },
   { method: 'GET', path: '/sync/linked' },
+  { method: 'GET', path: '/links' },
 ]
 /**
  * What its task methods call there, under version 2's `/boards/<id>`: making a task, listing them, claiming the next
@@ -4123,26 +4124,30 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
     async linked(caller, { url }, signal) {
       const who = whoOf(caller)
       const missing = () => notFound('no message on this board for that link', 'message_not_found')
-      // The API never parses a platform's link: the platforms this board syncs read it, and any key of that platform may have synced it.
+      const unless404 = (error: unknown) => {
+        if (error instanceof HttpError && error.status === 404) return null
+        throw error
+      }
+      // A message it finds that the caller can't read is as missing as one it doesn't.
+      const read = (found: { message: string }) =>
+        methods.message(caller, { id: found.message }, signal).catch((error: unknown) => {
+          if (error instanceof HttpError && (error.status === 403 || error.status === 404)) {
+            throw missing()
+          }
+          throw error
+        })
+      // The platforms this board's own deployment syncs read their links here: any key of that platform may have synced it.
       for (const { platform, thread, message } of binding?.locate(url) ?? [])
         for (const key of new Set([...(binding?.sync ?? []).filter((entry) => entry.platform === platform).map((entry) => entry.key), platform])) {
           const found = await syncApi<{ thread: string; message: string }>(who, 'GET', await onBoard(who, '/sync/linked'), {
             query: { thread: `${key}:${thread}`, ...(message !== null ? { message } : {}) },
             signal,
-          }).catch((error: unknown) => {
-            if (error instanceof HttpError && error.status === 404) return null
-            throw error
-          })
-          // A message it finds that the caller can't read is as missing as one it doesn't.
-          if (found) {
-            return methods.message(caller, { id: found.message }, signal).catch((error: unknown) => {
-              if (error instanceof HttpError && (error.status === 403 || error.status === 404)) {
-                throw missing()
-              }
-              throw error
-            })
-          }
+          }).catch(unless404)
+          if (found) return read(found)
         }
+      // A link to what the sync Vercel runs for the board brought here is Vercel's to read: only it runs that sync.
+      const found = await api<{ thread: string; message: string }>(who, 'GET', await onBoard(who, '/links'), { query: { url }, signal }).catch(unless404)
+      if (found) return read(found)
       throw missing()
     },
     // A key another deployment holds has no inbox here: what's pushed to it is dropped, and nothing comes out.

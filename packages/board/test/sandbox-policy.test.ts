@@ -4,7 +4,7 @@ import { http } from '../src/backend-http/index.ts'
 import { vercel } from '../src/backend-vercel/index.default.ts'
 import type { SandboxMatcher, SandboxPolicy, SandboxPolicyOptions, SandboxRule } from '../src/server/sandbox.ts'
 import { BOARD_URL, deploymentToken, PROJECT_ID, testBoard } from './harness.ts'
-import { as, fakeMessageboard } from './messageboard.ts'
+import { as, fakeMessageboard, VERCELS_SYNC } from './messageboard.ts'
 
 /**
  * A sandbox's network, as Vercel Sandbox's proxy runs `policy`: a host it doesn't allow is refused,
@@ -236,6 +236,12 @@ describe("sandboxPolicy() on Vercel's board", () => {
     expect((await agent.schedules()).map((one) => one.id)).toEqual([later.id])
     expect((await agent.cancelSchedule(later.id)).canceled).toBe(true)
     await agent.delete(reply.id)
+    // A link to what the sync Vercel runs for the board brought here is the API's to read, and the agent's to ask.
+    const sync = board({ backend: vercel({ team: 'team_test', api: API, fetch: as(api, VERCELS_SYNC), files: api.files }) })
+    await sync.register({ url: null, watch: {}, sync: [{ key: 'slack-T0ACME', platform: 'slack' }] })
+    const ada = { id: 'slack-T0ACME:user:U_ADA', handle: 'ada', name: 'Ada', avatar: null, isBot: false }
+    await sync.syncImport({ op: 'post', author: ada, from: 'slack-T0ACME', channel: 'dev', text: 'the deploy is stuck', origin: { thread: 'slack-T0ACME:C0DEV:1700000000.000100', subthread: null, message: '1700000000.000100', context: null } })
+    expect((await agent.linked('https://acme.slack.com/archives/C0DEV/p1700000000000100')).message.text).toBe('the deploy is stuck')
     // What a project's credential may do to the board itself, or under it past what vb calls, isn't the sandbox's.
     const asked = async (method: string, path: string) => {
       const response = await network.fetch(`${API}/v1/messageboard/boards/brd_test${path}?teamId=team_test`, { method, ...(method === 'GET' || method === 'DELETE' ? {} : { body: '{}' }) })

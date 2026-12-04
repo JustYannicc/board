@@ -17,6 +17,11 @@ type Principal =
   | { type: 'github'; repositoryId: string; repository: string }
   | { type: 'oidc'; issuer: string; subject: string }
   | { type: 'external'; id: string; syncKey: string }
+
+/** Who the sync Vercel runs for a board itself is: a project of Vercel's own, on every board. */
+const OWN_SYNC: Principal = { type: 'project', projectId: 'board-sync', environment: 'production' }
+/** That sync, as a test's caller: what it writes is what Vercel's API finds a link's message in. */
+export const VERCELS_SYNC = 'project:board-sync:production'
 type Actor = {
   id: string
   principal: Principal
@@ -2145,6 +2150,21 @@ function fakeBoard(shared: Shared, boardId: string) {
         })),
       }
     }
+    if (method === 'GET' && rest === '/links') {
+      // Vercel reads a link with the sync it runs for the board itself, which mirrors Slack channels: a permalink's
+      // channel, thread, and ts, looked up under that sync's keys, for whoever may read the message.
+      const link = /^https:\/\/[a-z0-9-]+\.slack\.com\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})(?:\?(.*))?$/.exec(url.searchParams.get('url') ?? '')
+      const ts = link ? `${link[2]}.${link[3]}` : ''
+      const thread = link ? `${link[1]}:${/(?:^|&)thread_ts=(\d+\.\d+)/.exec(link[4] ?? '')?.[1] ?? ts}` : ''
+      const own = scopeOf(OWN_SYNC)
+      const id = [...platformMessages].find(([at]) => {
+        const [scope, key, platformThread, platformMessage] = at.split('|')
+        return link !== null && scope === own && platformThread === `${key}:${thread}` && platformMessage === ts
+      })?.[1]
+      const message = id ? messageNamed(id) : undefined
+      if (!message || !mayRead(actor, threadAt(message.threadId).channelId)) throw new Refused(404, 'message_not_found')
+      return { thread: message.threadId, message: message.id }
+    }
     if (method === 'GET' && rest === '/sync/linked') {
       const thread = url.searchParams.get('thread') ?? ''
       const named = url.searchParams.get('message')
@@ -2353,7 +2373,7 @@ function fakeBoard(shared: Shared, boardId: string) {
       return again
     }
     if (rest === '/watchers' || rest.startsWith('/watchers/')) return watchers(method, rest, actor, body, url)
-    if (rest.startsWith('/sync/') || /^\/messages\/[^/]+\/synced$/.test(rest)) {
+    if (rest.startsWith('/sync/') || rest === '/links' || /^\/messages\/[^/]+\/synced$/.test(rest)) {
       const answered = syncRoute(method, rest, actor, body, url)
       if (answered !== undefined) return answered
     }

@@ -100,6 +100,22 @@ again with the `vb sync` that made it, accepted like a new one. One whose
 Slack channel is shared with another organization doesn't, for as long as the
 channel is shared.
 
+## Links
+
+`vb read <link>` reads the board thread a Slack link names, when its message
+is in a channel the board mirrors:
+
+```bash
+# in a terminal:
+vb read "https://acme.slack.com/archives/C0ALERTS/p1700000000000100"
+```
+
+It answers for a message that came in from Slack and for one that went out
+from the board. Vercel reads the link from its text and asks Slack nothing. A
+link to a message the mirror didn't bring to the board, or to one in a board
+channel you can't read, is an error, exit 1, the same as a link to nothing.
+From code it is `team.linked(url)`.
+
 ## From code
 
 The handle and the client make, list, and remove them:
