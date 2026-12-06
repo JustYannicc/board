@@ -359,3 +359,78 @@ export const schemasContract = contract({
 
 export type SchemasEvent = ContractEvent<typeof schemasContract.events>
 export const SCHEMAS_SESSION = 'schemas'
+
+/** Who reads: an actor's ID. */
+const Reader = ActorId
+/** An inbox item: a thread by its root, or with `message`, that one message by itself. */
+const Item = { reader: Reader, thread: MessageId, message: MessageId.nullable() }
+/** Why an item is in an inbox. */
+const Reason = z.enum(['mention', 'channel', 'thread', 'added'])
+/** A channel, or with a trailing `/` it and every channel under it. */
+const Followed = z.string().min(1).max(CHANNEL_PATTERN_MAX)
+/** A board log index. */
+const At = z.number().int().nonnegative()
+
+/** A message that's a reader's and was written where the request that looked at it couldn't read: what it brings once a request of theirs can. */
+
+/**
+ * Readers' inboxes, outside the board log: what each actor follows, and what reached them. Nobody
+ * but its reader reads an inbox, reading never adds to the board log, and a post writes nothing
+ * here: an inbox is written by its reader's own requests, which go through the board's log from
+ * where their last one stopped and take in what's theirs.
+ *
+ * Session `reader:<actor>` holds one actor's inbox, a principal's and each of its profiles' apart.
+ * Its index is what an inbox's cursor counts, so it holds only what its reader may read.
+ *
+ * Session `following:<actor>` holds what decides what's theirs, which no cursor counts: what they
+ * asked to follow and what they left, their newest post in each thread they wrote in, the threads
+ * a mention followed for them, and how far the board's log has been gone through for them.
+ */
+export const readersContract = contract({
+  name: 'board-readers',
+  events: {
+    /** `reader` follows `channel`: what's looked at for them from here on goes by it. */
+    'channel.followed': z.object({ reader: Reader, channel: Followed }),
+    'channel.unfollowed': z.object({ reader: Reader, channel: Followed }),
+    /**
+     * `reader` follows the thread rooted at `thread`: they asked to, or with `by`, (server) a
+     * message mentioned them, written at `when` where that isn't when this event was.
+     */
+    'thread.followed': z.object({ reader: Reader, thread: MessageId, by: z.literal('mentioned').optional(), when: Millis.optional() }),
+    /** `reader` left it: a post of theirs after this follows it again. */
+    'thread.unfollowed': z.object({ reader: Reader, thread: MessageId }),
+    /** (server) `reader` wrote the message at board index `at` in the thread rooted at `thread`, at `when`: their newest there, which follows it. */
+    'thread.posted': z.object({ reader: Reader, thread: MessageId, at: At, when: Millis }),
+    /**
+     * (server) The board's log has been gone through for `reader` up to index `through`: the next
+     * request starts there.
+     */
+    'log.taken': z.object({ reader: Reader, through: At }),
+    /**
+     * (server) Message `arrived` reached `reader`, in the thread rooted at `thread`, for `reasons`:
+     * the item is there, unread, and no longer snoozed. `at` is when it was written.
+     */
+    'item.arrived': z.object({ ...Item, channel: ChannelPath, arrived: MessageId, reasons: z.array(Reason).min(1), at: Millis.optional() }),
+    /** `reader` added it by hand. `last` is the thread's newest message then, which a new item has unread. */
+    'item.added': z.object({ ...Item, channel: ChannelPath, last: MessageId }),
+    /** Its reader took it out of their inbox: `channel` is where its thread is, so only a reader of it is told. */
+    'item.removed': z.object({ ...Item, channel: ChannelPath }),
+    /** Read through message `through`: what arrived up to it isn't unread. */
+    'item.read': z.object({ ...Item, through: MessageId }),
+    /** Unread from message `from` on: `unread` are the messages that makes unread, oldest first. */
+    'item.unread': z.object({ ...Item, from: MessageId, unread: z.array(MessageId).max(1000) }),
+    /** Hidden until `until`, or until something arrives: null ends a snooze. */
+    'item.snoozed': z.object({ ...Item, until: Millis.nullable() }),
+    /** (server) The snooze that ended at `until` is over, and the item is back. */
+    'item.woke': z.object({ ...Item, until: Millis }),
+  },
+})
+
+export type ReaderEvents = typeof readersContract.events
+export type ReaderEvent = ContractEvent<ReaderEvents>
+
+/** `reader:vercel:user:u_1+claude`: one actor's inbox. A principal's and each of its profiles' are sessions of their own. */
+export const readerSession = (actor: string) => `reader:${actor}`
+
+/** `following:vercel:user:u_1+claude`: what an actor follows, and how far the board's log has been gone through for them. */
+export const followingSession = (actor: string) => `following:${actor}`

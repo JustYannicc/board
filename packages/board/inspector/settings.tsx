@@ -1,7 +1,7 @@
 import { RefreshCw } from 'lucide-react'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { InboxEntry } from '@vercel/board'
+import type { SourceEvent } from '@vercel/board'
 import * as board from './board.ts'
 import { Access } from './grants.tsx'
 import { Ago, here, Link, SECTIONS, type Section, type Where } from './nav.tsx'
@@ -141,7 +141,7 @@ function Watchers({ state }: { state: State }) {
 function Sync({ state, entry }: { state: State; entry: string | null }) {
   const entries = state.discovery?.sync ?? []
   const key = entry ?? entries[0]?.key ?? null
-  const [events, setEvents] = useState<InboxEntry[] | null>(null)
+  const [events, setEvents] = useState<SourceEvent[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   // The entry shown now: an inbox read answers only while it's still the one asked for.
   const shownKey = useRef(key)

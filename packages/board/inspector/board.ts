@@ -10,12 +10,12 @@ import {
   type Explanation,
   type GrantInput,
   type GrantWriteOptions,
-  type InboxEntry,
   type Me,
   type MessageView,
   type PostOptions,
   type SchemaInput,
   type ScheduleTiming,
+  type SourceEvent,
   type SyncedView,
   type TaskView,
 } from '@vercel/board'
@@ -311,7 +311,7 @@ export const loadThread = (id: string) =>
     set((s) => store.merge(s, [root, ...replies]))
   })
 
-export const loadInbox = (key: string): Promise<InboxEntry[]> => team.inbox(key, { limit: 100 })
+export const loadInbox = (key: string): Promise<SourceEvent[]> => team.sourceEvents(key, { limit: 100 })
 
 /** Threads a filtered view asks the board for, and how many of them it reads whole. */
 const FILTERED = 50

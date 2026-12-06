@@ -548,7 +548,7 @@ export const SchemaBody = z.strictObject({
   schema: z.record(z.string(), z.unknown()),
 })
 
-export const InboxQuery = z.object({
+export const SourceEventsQuery = z.object({
   channel: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
 })
@@ -761,6 +761,59 @@ export const InboxPushBody = z.object({
 export const InboxNextQuery = z.object({ limit: z.coerce.number().int().min(1).max(50).optional() })
 export const InboxAckBody = z.object({ lease: z.string().min(1).max(64), error: z.string().min(1).max(500).optional() })
 
+/** How many of an inbox's items a read lists without a `limit`, and with one at most. */
+export const INBOX_LIMIT_DEFAULT = 50
+export const INBOX_LIMIT_MAX = 500
+/**
+ * How many of an inbox's items one read looks at, on the local board. A narrowed list (`unread`, a
+ * `label`) can look through many to find a few, so a page may hold fewer than its `limit`, even
+ * none, and not be the last: `older` says whether there's more, never a page's length.
+ */
+export const INBOX_LOOK_MAX = 500
+
+/**
+ * A page of the caller's inbox, the item that changed last first: only the unread ones (`unread`) or
+ * only the read ones (`read`), only those whose thread's root has every `label`, or the snoozed ones
+ * (`snoozed`), which a read leaves out otherwise. It's the caller's own: a profile's is that
+ * profile's, apart from its principal's. `before` is a page's `older`.
+ */
+export const InboxItemsQuery = z
+  .strictObject({
+    unread: flag.optional(),
+    read: flag.optional(),
+    snoozed: flag.optional(),
+    label: repeated.pipe(z.array(LabelFilter)).optional(),
+    before: z.string().min(1).max(1024).optional(),
+    limit: z.coerce.number().int().min(1).max(INBOX_LIMIT_MAX).optional(),
+  })
+  .refine((query) => !(query.unread && query.read), { message: '`unread` and `read` contradict each other: pass one', path: ['read'] })
+
+/** What changed in the caller's inbox after `after`, a `cursor` an inbox read answered, or from now: `wait` holds the request for the first change. */
+export const InboxEventsQuery = z.strictObject({
+  after: Ref.optional(),
+  wait: z.coerce.number().min(0).max(300).optional(),
+})
+
+/**
+ * What to put in the caller's inbox: a thread, by its first message, or a reply, which is an item of
+ * its own. A thread's first message is never one by itself, so an ID names one item: a reply's its
+ * own when it was added, and its thread's otherwise.
+ */
+export const AddInboxItemBody = z.strictObject({ id: Ref })
+/** The item `id` names: the message's own, when it was added by itself, and its thread's otherwise. */
+export const RemoveInboxItemBody = z.strictObject({ id: Ref })
+/** Reads the item up to message `id`, the whole of it for a thread's root, or with `unread`, makes it unread from that message on. */
+export const MarkInboxItemBody = z.strictObject({ id: Ref, unread: z.boolean().optional() })
+/** Hides the item until `until`, or until something new arrives in it: null ends a snooze. */
+export const SnoozeInboxItemBody = z.strictObject({ id: Ref, until: Instant.nullable() })
+/** What to follow: a channel, a channel and its subtree (`www/`), or a thread, by any message in it. */
+export const FollowBody = z.union([z.strictObject({ channel: ChannelOrSubtree }), z.strictObject({ thread: Ref })])
+/** What the caller follows: every channel, and its threads a page at a time, the one followed last first. `before` is a page's `older`. */
+export const FollowsQuery = z.strictObject({
+  before: z.string().min(1).max(1024).optional(),
+  limit: z.coerce.number().int().min(1).max(INBOX_LIMIT_MAX).optional(),
+})
+
 
 /**
  * A direct upload, before its bytes: what the file will be called, its type, its exact size, and
@@ -821,6 +874,8 @@ export type ChannelsQueryInput = z.input<typeof ChannelsQuery>
 export type ActorsQueryInput = z.input<typeof ActorsQuery>
 export type ThreadsQueryInput = z.input<typeof ThreadsQuery>
 export type EventsQueryInput = z.input<typeof EventsQuery>
+export type InboxItemsQueryInput = z.input<typeof InboxItemsQuery>
+export type FollowInput = z.input<typeof FollowBody>
 export type PostInput = z.input<typeof PostBody>
 export type ScheduleInput = z.input<typeof ScheduleBody>
 export type ScheduleBodyOutput = z.output<typeof ScheduleBody>
@@ -1145,8 +1200,8 @@ export type SyncFindView = {
 }
 /** A message's copies, by target: where it went, or came from, on each platform. */
 export type SyncCopiesView = { copies: Record<string, Record<string, ExternalCopy>> }
-/** A platform event pulled from the caller's inbox, leased to it until it acks. */
-export type InboxItem = {
+/** A platform event pulled from a sync entry's queue, leased to the caller until it acks. */
+export type LeasedSourceEvent = {
   id: string
   key: string
   /** The platform thread: its events come one at a time, in order. */
@@ -1251,11 +1306,71 @@ export type SourceJoin = {
   joined: boolean
 }
 
+/** Why an item is in an inbox: its thread mentioned the reader, is in a channel they follow, is one they follow, or they added it. */
+export type InboxReason = 'mention' | 'channel' | 'thread' | 'added'
+
+/**
+ * One item of an inbox: a thread, however many of its messages arrived, or one message its reader
+ * added by itself. It stays, read or not, until its reader removes it.
+ */
+export type InboxItemView = {
+  /** The thread's root. */
+  thread: string
+  /** The one message it is, when it was added by itself: null for a thread. */
+  message: string | null
+  /** Whose inbox it's in: an actor's ID. */
+  reader: string
+  /** The thread's root. */
+  first: MessageView
+  /** The thread's newest message, or for a message's own item, the message. */
+  last: MessageView
+  /** How many of the messages that arrived in it its reader hasn't read. */
+  unread: number
+  reasons: InboxReason[]
+  /** Until when it's snoozed: null for one that isn't. */
+  snoozed: string | null
+  /** When it last came to the top of its inbox: something arrived in it, it was added, or its snooze's time ran out. One its reader woke by hand keeps its time. */
+  at: string
+  /**
+   * Higher with every change to it: of two views of one item, a page's, a write's answer, or an
+   * event's, the one with the higher version is the newer.
+   */
+  version: number
+}
+
+/**
+ * A page of an inbox. `cursor` is where the inbox is now, for `inboxEvents`; `older` reads the page
+ * before, as `before`, and is null on the last. `unread` is how many of the inbox's items have
+ * something unread, the snoozed ones aside, whatever the page holds or was narrowed to.
+ */
+export type InboxPage = { items: InboxItemView[]; cursor: string; older: string | null; unread: number }
+
+/**
+ * What last happened to an item: a message `arrived` in it, its reader `added` it, read it
+ * (`read`), made it `unread`, or `snoozed` it, or a snooze ended and it `woke`.
+ */
+export type InboxChange = 'arrived' | 'added' | 'read' | 'unread' | 'snoozed' | 'woke'
+
+/** A change to an inbox: an item that's new or changed, as it is now, with what last happened to it, or one that's gone. */
+export type InboxEventView =
+  | { type: 'inbox.item'; cursor: string; change: InboxChange; item: InboxItemView }
+  /** Its reader removed it. `version` places the removal among the item's own: a view of the item with a lower one is from before it. */
+  | { type: 'inbox.removed'; cursor: string; version: number; thread: string; message: string | null; reader: string }
+
+export type InboxEventsPage = { events: InboxEventView[]; cursor: string }
+
+/** What a reader follows: a channel (or `www/`, it and its subtree) or a thread, because they asked, because they posted in it, or because a message in it mentioned them. */
+export type FollowView = ({ channel: string; thread?: undefined } | { thread: string; channel?: undefined }) & {
+  by: 'asked' | 'posted' | 'mentioned'
+  /** When they asked, of their newest post in the thread, or of the mention. */
+  at: string
+}
+
 /** A failure: `code` to branch on, `message` to read, and `hint`, when the board knows one, for what fixes it. */
 export type ApiError = { error: { code: string; message: string; hint?: string } }
 
-/** A raw platform event, as `GET /inbox/:key` returns it. */
-export type InboxEntry = {
+/** A raw platform event a sync entry received, as `GET /inbox/:key` returns it: what `sourceEvents(key)` answers. */
+export type SourceEvent = {
   id: string
   channel: string
   createdAt: string
@@ -1269,6 +1384,22 @@ export const routes = {
   /** Where the board is, its project, and its sync entries. No token. */
   discovery: { method: 'GET', path: '/' },
   me: { method: 'GET', path: '/me' },
+  /** The caller's inbox, a page at a time: the threads that reached them and what they added, the item that changed last first. */
+  inboxItems: { method: 'GET', path: '/me/inbox', query: InboxItemsQuery },
+  /** What changed in the caller's inbox, as `/events` says what changed on the board. */
+  inboxEvents: { method: 'GET', path: '/me/inbox/events', query: InboxEventsQuery },
+  /** Puts a thread, or one message by itself, in the caller's inbox: `read` where it is. Adding follows nothing. */
+  addInboxItem: { method: 'POST', path: '/me/inbox', body: AddInboxItemBody },
+  /** Takes an item out. Its thread stays followed, so what arrives next brings it back. */
+  removeInboxItem: { method: 'POST', path: '/me/inbox/remove', body: RemoveInboxItemBody },
+  /** Marks an item read, or unread. It stays in the inbox either way. */
+  markInboxItem: { method: 'POST', path: '/me/inbox/read', body: MarkInboxItemBody },
+  snoozeInboxItem: { method: 'POST', path: '/me/inbox/snooze', body: SnoozeInboxItemBody },
+  /** Follows a channel, a subtree, or a thread: what's written there from now on reaches the caller's inbox. */
+  follow: { method: 'POST', path: '/me/inbox/follow', body: FollowBody },
+  /** Stops following it. A mention there still arrives, and posting in a thread follows it again. */
+  unfollow: { method: 'POST', path: '/me/inbox/unfollow', body: FollowBody },
+  follows: { method: 'GET', path: '/me/inbox/follows', query: FollowsQuery },
   channels: { method: 'GET', path: '/channels', query: ChannelsQuery },
   /** Makes a channel before anything posts to it: needs `read` and `post` there. One that's there already is left as it is. */
   createChannel: { method: 'POST', path: '/channels', body: CreateChannelBody },
@@ -1344,7 +1475,7 @@ export const routes = {
   /** The caller's own post with the client ID it gave: what `POST /messages` answered, for telling a retry before posting. */
   posted: { method: 'GET', path: '/posts/:id' },
   /** Raw platform events in a sync key's inbox, newest first: the caller's own, and the board's with `sync` everywhere. */
-  inbox: { method: 'GET', path: '/inbox/:key', query: InboxQuery },
+  inbox: { method: 'GET', path: '/inbox/:key', query: SourceEventsQuery },
   /** Pushes platform events into the caller's inbox for a sync key, deduplicated by their platform IDs. */
   inboxPush: { method: 'POST', path: '/inbox/:key', body: InboxPushBody },
   /** The caller's next inbox events, leased to it, one platform thread at a time and in order. */

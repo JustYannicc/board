@@ -206,6 +206,8 @@ export function createPolicy(options: PolicyOptions, keeps: boolean, serving: ((
       if (principal.token !== undefined) return null
       return authority.accessNow(principal, grants)
     },
+    /** What any token of a principal's actor may do now, whatever narrows this one: what its inbox is filled by. Null once none may do anything. */
+    actorAccess: (principal: Known): Promise<Access | null> => authority.actorAccess(principal),
   }
 }
 

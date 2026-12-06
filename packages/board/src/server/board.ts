@@ -490,6 +490,7 @@ export function createBoard(options: BoardOptions, runtime: Runtime): Board {
     },
     typing: async (messages, status) => (await server()).typing(messages, status),
     accessNow: (principal, grants) => policy.accessNow(principal, grants),
+    actorAccess: (principal) => policy.actorAccess(principal),
     explain: (principal, channel) => policy.explain(principal, channel),
     project: () => policy.project(),
     logins: policy.logins,

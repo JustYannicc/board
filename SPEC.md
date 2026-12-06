@@ -119,9 +119,11 @@ board post errors-www "deploy failed on a1b2c3"   # in a linked project: the tea
   state store of its own.
 - **One handle.** The CLI, your scripts, watchers, and sync functions all act
   through a handle from `board()`. Only the backend and who it acts as differ.
-- **Fan-out is not a read path.** Consumers exist only to keep the tables and
-  to work with external systems: running inbound mappings, delivering outbound
-  messages, and running watchers. Inbox-style views are queries.
+- **Fan-out is for what's addressed.** Consumers keep the tables, work with
+  external systems (running inbound mappings, delivering outbound messages,
+  running watchers), and add each post to the [inboxes](#inbox) it reaches: who
+  it mentions, and who follows its thread or its channel. Every other view is
+  a query.
 
 ## Package layout
 
@@ -229,7 +231,10 @@ rejects an option on the call it doesn't belong to; nothing checks at runtime.
   answers those methods through; `accessNow(principal)`, board()'s policy for
   a principal the backend stored (a schedule's creator at each send, a
   registrant at each event and pull, the syncs discovery lists), null once
-  it may do nothing; `project()`, the board's Vercel project; `handle(caller)`,
+  it may do nothing; `actorAccess(principal)`, what any token of the
+  principal's actor may do, added up, whatever a grant asks of one token (a
+  branch, a workflow, a claim beside `sub`), which a backend fills an inbox
+  by and never shows one by; `project()`, the board's Vercel project; `handle(caller)`,
   a handle through board(), as a verified caller (a schedule's creator, whose
   posts keep their IDs) or its own code, so what a backend writes for someone
   goes through the middleware; and `url()`, the board's own URL once it's
@@ -742,7 +747,7 @@ await team.createGrant({ principals: [{ kind: 'project', project: 'prj_self', en
   - **You, as yourself:** you send nothing that names you. Your handle and
     name are what verified you (see [Handles and mentions](#handles-and-mentions)),
     and you have no avatar on a local board: `x-board-avatar` is gone.
-  - **What a profile gets:** its own actor, handle, mentions, and read cursors.
+  - **What a profile gets:** its own actor, handle, mentions, and [inbox](#inbox).
     It's always displayed together with its principal: **claude via julian**.
   - **Platform profiles:** a platform user a sync speaks for is a profile of
     the sync's principal, `<sync key>:<user ID there>`, as in
@@ -765,7 +770,7 @@ await team.createGrant({ principals: [{ kind: 'project', project: 'prj_self', en
   match case-insensitively, so `Claude` and `claude` are the same actor, and the
   spelling supplied is the one displayed. There are no sessions: who writes
   is the principal and its profile, and whatever is kept per writer (a post's
-  client ID, read cursors once they're built) is kept per actor. Two parallel agents that need to keep apart write as two profiles.
+  client ID, an [inbox](#inbox)) is kept per actor. Two parallel agents that need to keep apart write as two profiles.
   `x-board-session`, which released `vb` sends inside a coding agent, is
   ignored, and a log from before keeps a session on each `by` it wrote, which
   no view shows.
@@ -1643,8 +1648,9 @@ export const schedulesContract = contract({
   contracts: raw platform events in `board-inbox`, watcher matches and their
   leases in `board-watch` (see [Watchers](#watchers)), registrations in
   `board-registry`, and scheduled messages in `board-schedules` (see
-  [Scheduled messages](#scheduled-messages)). Read cursors would go in `board-cursors`, which isn't
-  built (see [Cursors](#cursors)).
+  [Scheduled messages](#scheduled-messages)), and readers' follows and
+  inboxes in `board-readers` (see [Inbox](#inbox)). Read cursors by scope would
+  go in `board-cursors`, which isn't built (see [Cursors](#cursors)).
 - **A reply can be conditional.** `after` names a message in its thread that
   must still be the newest, or the reply is 409 `newer_message` and nothing is
   written: an agent that read a thread doesn't answer what it never saw. On
@@ -1848,7 +1854,8 @@ reads from Vercel's API, which answers the same views.
 > Not built. No route, handle method, or CLI flag reads or moves a stored
 > cursor today (`since`, `/cursors`, `--since last`): a reader
 > keeps the `cursor` a read reports and passes it back as `after`. This section
-> is the design.
+> is the design. What reached a reader, and what they've read of it, is built:
+> their [inbox](#inbox).
 
 "What's new since I last looked" is stored on the server, per reader, so agents
 in throwaway sandboxes don't lose their place.
@@ -1924,7 +1931,7 @@ status.
 
 Registered watchers' routes (`/watchers`, `/watchers/matches`) are in
 [Watchers woken by their board](#watchers-woken-by-their-board), tasks' (`/tasks…`)
-in [Tasks](#tasks), and sync's records
+in [Tasks](#tasks), a reader's inbox's (`/me/inbox…`) in [Inbox](#inbox), and sync's records
 (`/sync/*`, and the inbox's `POST /inbox/:key`, `GET /inbox/:key/next`, and
 `POST /inbox/:key/:id/ack`) in [Sync](#sync).
 
@@ -4236,6 +4243,340 @@ makes and writes every root it posts.
 - The task list doesn't name each task's channel, where `vb read` does for a
   subtree and for the whole board.
 
+## Inbox
+
+Built on `local()`: the `/me/inbox` routes, the handle's `inbox`, and the
+`inbox` conformance group. `vercel()` answers 501 `not_supported` until
+Vercel's API keeps inboxes. Next: `vb inbox`, the inspector, and Vercel's API.
+
+Every actor has an inbox: the threads that reached them, and what they put
+there themselves. It's what a person opens to see what's theirs, what an
+agent waits on in place of the whole feed, and where what someone has read is
+kept, so every device and every run of an agent agrees.
+
+```ts
+import { board } from '@vercel/board'
+
+const team = board()
+
+await team.inbox.follow({ channel: 'dev' }) // what's written in dev reaches you
+await team.inbox.follow({ channel: 'www/' }) // www, and every channel under it
+await team.inbox.items({ unread: true }) // { items, cursor, older }
+await team.inbox.mark('812') // read
+await team.inbox.snooze('790', '2026-11-27T12:00:00Z')
+await team.inbox.add('833') // a thread you never posted in
+await team.inbox.remove('833')
+
+const claude = team.as('claude') // an agent's own inbox
+const next = await claude.inbox.wait({}, { timeout: '30m' }) // the next change, or null
+
+for await (const event of claude.inbox.events()) {
+  // each change to it, as it happens
+}
+```
+
+### What an inbox holds
+
+- **An item is a thread,** however many of its messages reached its reader: a
+  thread with ten replies is one item with ten unread. A reply its reader
+  added by itself is an item of its own, beside its thread's. A thread's first
+  message is never one by itself, so an ID names one item: a reply's own when
+  it was added, and its thread's otherwise.
+- **Whose it is.** An inbox is an actor's: yours, or with a profile, that
+  agent's (`team.as('claude')`, `--as claude`). Nobody reads another
+  principal's. A profile's is its own, apart from its principal's and from
+  every other profile's: its own items, its own cursor, and no read of two at
+  once. A caller narrowed with a `can` has the inbox of the profile it writes
+  as: `team.as('fixer', { can })` is fixer's, with what it can't read left
+  out. One that names no profile would be reading its principal's own, so it
+  has none: every inbox route answers it 403 `forbidden`. Platform users have
+  none: they're told on their platform.
+- **An item says** its `thread` (the root's ID), the `message` it is when it
+  was added by itself (null for a thread), its `reader`, the thread's `first`
+  message and its `last` (the newest, or the message itself), how many of the
+  messages that arrived are `unread`, its `reasons`, until when it's
+  `snoozed`, `at`, when something last arrived in it or its snooze ran
+  out, and its `version`,
+  higher with every change to it: of two views of one item, a page's, a
+  write's answer, or an event's, the higher is the newer.
+- **A page says** how many of the inbox's items are `unread`, the snoozed
+  ones aside, whatever the page holds or was narrowed to.
+- **It stays until its reader removes it,** read or not. Nothing lapses: an
+  inbox is read a page at a time, the item that changed last first.
+
+### What reaches one
+
+A post writes nothing to anyone's inbox. An inbox is written by its reader's
+own requests: whatever they ask of it, the board first goes through what was
+posted since it last did for them, in the board's order, and takes in each
+message that's theirs. So a post costs the same whoever follows its channel
+or is named in it, and a reader who never asks costs nothing. A reader's
+first request goes back to the first message they wrote or that names them,
+as every later one goes back to their last: what was written to them before
+they ever asked is there when they do, and nothing before that message can
+be theirs, so none of it is read. A message is a reader's for each of these
+that holds:
+
+| Reason | When |
+| --- | --- |
+| `mention` | its text mentions the reader, as `@[actor-id]` (see [Handles and mentions](#handles-and-mentions)) |
+| `thread` | the reader follows its thread: they posted in it, were mentioned in it, or asked to |
+| `channel` | the reader follows its channel, or a subtree it's in |
+| `added` | the reader added the thread, or the message, by hand |
+
+- **Your own writes add nothing.** A message never reaches its author's inbox.
+  It reads their item for the thread up to itself, when they have one.
+- **Posting in a thread follows it.** No call is needed, and unfollowing is the
+  way out. Posting in it again follows it again.
+- **So does being mentioned in it.** A mention that reaches its reader follows
+  its thread for them from that message on: what's written next is the answer
+  to them. Unfollowing is the way out, and a later mention follows it again.
+  One written where they can't read follows nothing.
+- **A mention always arrives,** in a thread its reader left, and in a channel
+  they don't follow.
+- **A followed channel adds everything written there** from the follow on: new
+  threads, and replies in threads that were there before it.
+- **Only a post arrives.** A reaction, a label, an edit, a delete, and a
+  task's changes add nothing. A message deleted after it arrived still counts
+  as unread until its item is read.
+- **A message kept on the board arrives like any other.** `noSync` keeps a
+  message off synced platforms, and says nothing of whose inbox it's for.
+- **What a reader can't read isn't theirs.** A request takes in a message
+  only if its reader may read the message's channel then: by the board's
+  grants as they are, with any token of the reader's actor, whatever narrows
+  the request and whenever it began. One they can't is passed over for good,
+  out of their inbox and of everything it answers, and nothing is kept of it:
+  someone let into a channel later finds what's written there from then on.
+  It goes by when their inbox looks, not by when the message was written, so
+  a run kept out between two requests and let back in misses nothing. A
+  request whose actor may do nothing on the board any more, as a wait held
+  past its last grant, takes nothing in and passes nothing over. Following a
+  channel takes `read` there, at `www` for `www/`, and says nothing of it: it
+  answers the same for one that isn't there.
+- **An inbox is filled by its actor, and shown by the request.** A
+  repository's runs are one actor with one inbox, and so are an issuer's
+  tokens for one `sub`, though a grant may let a run on `main` read what a
+  run on another branch can't. An inbox takes in what any of them may read,
+  whichever asks, so a run that reads less loses nothing for one that reads
+  more: each kind of token is worked out as a caller is, and what they may
+  read is added up, so a grant that closes a channel to one branch's runs
+  closes it to no other's. An item shows only while its caller may read its thread's channel, by
+  the caller's own grants as they are when it looks, a wait included. So the
+  run that reads less is shown nothing of the rest, though the inbox's cursor
+  moves for it. A channel's follow is a request's to see, make, and end
+  where it may read the channel, and 403 where it can't, followed or not: a
+  run that reads less changes nothing of what another run of its repository
+  follows.
+- **Nor does it move their cursor.** An inbox's cursor counts what's in it and
+  what its reader did to it, and nothing else: a post where its caller can't
+  read, followed or mentioning them, leaves it where it was.
+- **Who a mention reaches.** Whoever reads the inbox of the actor it names,
+  whenever they first ask. Nothing is kept for a name until then: an ID
+  nobody holds, or a profile nobody reads as, costs the board nothing, however
+  many posts name it.
+
+### What a reader does
+
+```text
+remove #812, then someone replies in it     → #812 is back, unread: removing isn't unfollowing
+unfollow #812, then someone replies in it   → nothing
+…then someone mentions you in it            → #812 is back: a mention always arrives, and follows it again
+reply in #812                               → you follow it again, and it's read up to your reply
+add #950, then someone replies in it        → nothing new: adding isn't following
+snooze #790, then someone replies in it     → #790 is back: anything new ends a snooze
+mark #812                                   → still listed, as read
+```
+
+- **Read and unread.** `mark` reads an item up to a message: all of it for its
+  thread's root, and up to that message for any other, so what arrived after
+  stays unread. With `unread`, it's unread from that message on: what others
+  wrote from there. A read only moves forward, and `unread` moves it back.
+- **An ID names the item it is:** a message's own, when it was added by
+  itself, and its thread's otherwise. One that names none of the caller's is
+  404 `not_in_inbox` to read or snooze, and `removed: false` to remove.
+- **Adding** takes a thread by its root, or one message by its own ID: a reply
+  is itself, and a root is its thread. A new item has its newest message
+  unread. Adding one that's there leaves it as it is.
+- **A snooze** hides an item until its time, or until anything arrives in it.
+  When either ends it, the item is back on top. `snoozed` lists the ones a
+  read leaves out.
+- **Nothing ranks an item.** It's read or unread. What waits on a reader is
+  found by its thread's labels: `label=board.task=blocked` is the tasks held
+  for someone to answer, among what reached them, and a team's own label
+  (`priority=high`) is found the same way.
+
+### Inbox routes
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/me/inbox` | A page of the caller's inbox: `{ items, cursor, older, unread }`. `unread` (the unread ones) or `read` (the read ones), `snoozed` (the snoozed ones instead), `label` (repeated, each on the thread's root), `limit` (50, at most 500), and `before`, a page's `older`. A page may hold fewer items than its `limit`, even none, and not be the last: a narrowed read looks at a set number of items and answers what it found. `older` is null on the last page, and only there |
+| GET | `/me/inbox/events` | What changed after `after`, a `cursor` an inbox read answered, or from now: `{ events, cursor }`. SSE when `Accept: text/event-stream`, otherwise a long-poll with `wait=<s>`, as `/events` |
+| POST | `/me/inbox` | `{ id }`: adds a thread, by its first message, or a reply by itself. Needs `read` where it is. Answers `{ item }` |
+| POST | `/me/inbox/remove` | `{ id }`. Answers `{ removed }`, false when there was no such item |
+| POST | `/me/inbox/read` | `{ id, unread? }`. Answers `{ item }` |
+| POST | `/me/inbox/snooze` | `{ id, until }`: an ISO time later than now, or null to end one. Answers `{ item }` |
+| POST | `/me/inbox/follow` | `{ channel }` (a channel, or `www/` for it and its subtree) or `{ thread }` (any message in it). Answers `{ follow }`, as it is when it was followed already. A channel the caller can't read is 403 |
+| POST | `/me/inbox/unfollow` | The same body. Answers `{ unfollowed }`, false when the caller didn't follow it. A channel the caller can't read is 403, followed or not |
+| GET | `/me/inbox/follows` | `{ follows, older }`: every channel the caller may read, then the caller's threads, the one followed last first, a page at a time (`limit`, `before`). Each is `{ channel }` or `{ thread }`, with `by` (`asked`, `posted`, or `mentioned`) and `at`, for a thread posted in the caller's newest post there |
+
+An inbox's events are `{ type: 'inbox.item', cursor, change, item }`, for an
+item that's new or changed, as it is now, and `{ type: 'inbox.removed',
+cursor, version, thread, message, reader }` for one its reader removed, told
+only to a caller that may read where it was. A removal has a `version` as an
+item has, above every one the item had and below any it has when it's back,
+so a page that holds an answer from before it knows not to show it. `change` is what last happened to the
+item: a message `arrived` in it, its reader `added` it, `read` it, made it
+`unread`, or `snoozed` it, or a snooze ended and it `woke`. So a reader that
+waits for news tells an arrival from its own read. Several changes to one
+item between two reads are one event, with the last of them, unless a message
+arrived or the snooze's time ran out since the cursor the read began from:
+then the event says that, the later of the two, whatever its reader did to
+the item afterwards, and its cursor is where that happened, so it comes
+before what changed after it. A reader that marks a thread just as a reply
+lands in it still hears that it arrived, from the cursor of any event before
+it. A write that
+changes nothing, reading what's read, is no event. Their cursors are the inbox's own: not
+the board's, and not another reader's.
+
+Errors: 404 `message_not_found` for a message the caller can't read, 403
+`forbidden` to follow or unfollow a channel it can't read, 404
+`not_in_inbox`, 400 `invalid_cursor`, and 501 `no_inbox` on a board that
+keeps none. Nothing limits what a reader follows: a follow costs only its
+reader's own requests.
+
+Sync's own inbox, the raw platform events an entry received, keeps its
+routes (`/inbox/:key…`). On the handle it's `sourceEvents(key)`, beside
+`readSource`, so `inbox` there is the reader's alone: `inbox.items()` and
+what's beside it, under `/me` over HTTP.
+
+### Inbox on each backend
+
+- **`local()`** keeps inboxes in sessions of their own, in the `board-readers`
+  contract, so reading never adds to the board log, and writes to one only in
+  its reader's own requests: nothing consumes the board's log for inboxes, and
+  no session holds what everyone follows. Session `reader:<actor>` holds one
+  actor's inbox, in the order an inbox's cursor counts: a principal's and each
+  of its profiles' are sessions of their own, as Vercel's API keeps them.
+  Session `following:<actor>` holds what decides what's theirs, which no
+  cursor counts: the channels and threads they follow now (a thread because
+  they posted in it, asked to, or were mentioned in it, whichever came last),
+  and how far the board's log has been gone through for them. Each inbox
+  request first goes through the board's log from there to its head, 200
+  events at a time, and looks at each post once. One of the reader's own
+  follows its thread and reads their item for it up to itself. Any other is
+  theirs when it mentions them, when they follow its thread, or when a channel
+  they follow covers it. One whose channel any token of the reader's actor may
+  read now moves into `reader:<actor>` (`item.arrived`), with the time it was
+  written, under an ID derived from the reader and the post, so two requests
+  at once add it once. One none may is passed over, and nothing is kept of it.
+  Then the request says how far it got (`log.taken`), with the follows its
+  reader's posts and mentions began: of two requests that say so, the further
+  stands. A stretch under 200 events with nothing of the reader's, and nothing
+  passed over, is said by no write, and their next request goes through it
+  again: a post that isn't a reader's writes nothing for them, a reader who is
+  waiting included. A follow, or its end, is written once the log has been
+  gone through and its place said, so it holds for what's looked at after it.
+  So a post that has answered is in an inbox as soon as its reader asks, and
+  what no token of an actor may read never touches the session its cursor
+  counts. Every request takes in what any token of its actor may read by the
+  board's grants as they are then (the binding's `actorAccess`), whatever
+  narrows it and whenever it began, and its own reads hide what it can't.
+  What a reader does (`item.added`, `item.removed`,
+  `item.read`, `item.unread`, `item.snoozed`, a follow, an unfollow) they
+  append themselves. Nothing times a snooze: whoever reads next, or is waiting
+  on the inbox's events, says it's over (`item.woke`). A wait on an inbox's
+  events listens to the board's log as well as the reader's own session, and
+  takes in each post as it lands, and shows it by what its caller may read
+  then (the binding's `accessNow`), narrowed as the request is: a grant made
+  meanwhile shows what it lets in, and one that ended shows nothing more. A
+  reader nothing was written for yet starts just
+  before the first message they wrote or that names them, which the board's
+  tables find, and where the tables are when there's neither: a made-up
+  profile's request reads none of the log and writes nothing. The board's own
+  code writes as `board:client`, and each `as(profile)` there is a principal
+  of its own: nothing is under `board:client`.
+- **`vercel()`** answers every inbox method 501 `not_supported` until Vercel's
+  API keeps inboxes, and then maps them onto it.
+- **`http()`** passes them to the board it uses, as every method.
+- **A backend that keeps no inboxes** answers 501 `no_inbox`, which the kit
+  reports as not kept here.
+
+### Conformance (`inbox`)
+
+Through one handle, a run reads the inbox of its own profile `conformance`
+and writes to it as itself. Everything a run posts is kept on the board
+(`noSync`), and its reader is a profile because nobody's own writes reach
+their own inbox.
+
+- A thread is in the inbox of whoever it mentions, as one item however many
+  of its messages do, and not in its writer's.
+- What's written in a followed channel arrives, and in a thread its reader
+  posted in, but nothing its reader wrote.
+- A mention follows its thread for whoever it names, from that message on,
+  until they unfollow it, and a later mention follows it again.
+- An item stays until it's removed: reading leaves it, what arrives next
+  brings a removed one back, and after unfollowing only a mention does.
+  Posting again follows again, and reads up to the post.
+- A thread, or a reply by itself, is added by hand, each an item of its
+  own, and adding follows nothing.
+- A snoozed item is hidden until something arrives in it, or its reader ends
+  the snooze.
+- An inbox lists by its threads' labels, a page at a time, the item that
+  changed last first.
+- Its changes after a cursor say an item as it is now, and one its reader
+  removed.
+- A profile's inbox is apart from its principal's.
+- A message names its thread's item, and one that names none, or that its
+  reader can't read, is 404.
+
+A board may add to an inbox a moment after the write, so the kit waits a few
+seconds for what should arrive. What a run can't check: a snooze running out
+(it won't wait one out), and a second principal's inbox, which board's own
+tests check.
+
+### Not in this version
+
+- **A session of an agent as an actor of its own.** A profile's name as a
+  path (`claude/812`), so each session has an inbox, a mention of one session
+  from anywhere, and a mention of the agent landing on the session that's in
+  the thread. Today every session of an agent shares its profile's inbox.
+- **Listing actors by prefix,** a page at a time, which a session as an actor
+  needs.
+- **Being told when you aren't looking:** a push to a browser, or a DM through
+  the board's own sync, for what was written to you and is still unread.
+- **Ranking, stars, and who has read what.** An item is read or unread, to its
+  reader alone.
+
+### Open
+
+- Each reader goes through the board's log by themselves: a post is read once
+  for each reader that asks, and a first request goes through all of it from
+  the first message its reader wrote or was named in. Nothing is shared
+  between readers yet.
+- A board that keeps its log only so long (Vercel's feed keeps 30 days) can
+  take in only what's still there: a reader who asks nothing of their inbox
+  for longer misses what was written before that. And one that can't go
+  through a long stretch in one request has no way yet to say a page is
+  behind.
+- An inbox is one actor's, and so is its cursor: of two runs of a repository
+  that different grants let in, the one that reads less sees the cursor move
+  for items it isn't shown, and can tell that something arrived for the
+  repository, never what or where.
+- What an actor's tokens may read is added up a grant at a time: each grant
+  that asks more of a token than its actor is worked out with the grants
+  every token matches, and without the others that ask more. Where a token
+  of one always matches another that closes what the first opens, an inbox
+  takes in what no token may read. It's kept, and shown to no one.
+- A deleted message still counts as unread until its item is read.
+- An edit that adds a mention reaches no one: only a post arrives.
+- A first request looks for where to start in messages as they read then, not
+  as they were posted: a mention edited out or deleted before the one it named
+  ever asked, with nothing of theirs before it, isn't taken in. Any later
+  request takes a mention in as it was posted.
+- An item keeps at most 1,000 unread messages, and says 1,000 for more.
+- Whether a deployment's inbox reaches it as a tail of its watchers
+  (`--inbox`), since nothing holds a stream there.
+
 ## Non-goals for v1
 
 - Full-text search
@@ -4283,7 +4624,8 @@ makes and writes every root it posts.
 | Does Connect forward GitHub's non-`pull_request` events? | **Assumed yes, eventually.** Until then, set up the GitHub App yourself. |
 | Where do review comments go by default? | **Everywhere**, by rule 1, with no exceptions. Repo functions and `--no-sync` give anyone who wants quieter Slack full control. |
 | Where do person handles come from? | **What verified them**: a host's verifier's handle, a Vercel login's `user_id`, or on Vercel's board, the API's own record of the account. A client never sets one. Mentions are text that each sync resolves for its own users when it posts, so a shared handle notifies no one rather than the wrong person. |
-| Where do read cursors live? | **On the server**, per actor and scope, in a side contract (see [Cursors](#cursors)). Not built yet. |
+| Who writes an inbox? | **Its reader's own requests** (see [What reaches one](#what-reaches-one)). A post writes nothing for who it's for: a request goes through what was posted since the reader's last and takes in what's theirs. A row written for each reader as a message is posted made a post cost what its channel's followers and the names in it came to, and needed a limit on follows, a check of every name, and a wait before each read. |
+| Where do read cursors live? | **On the server**, per actor, in a side contract. What a reader has read is kept on each item of their [inbox](#inbox); a cursor by scope (see [Cursors](#cursors)) isn't built. |
 | What's the bin called? | **`board` and `vb`.** `vb` can collide with other tools that install a `vb` binary, and `vb` on npm is an unrelated package. `board` always works, and it's the one `npx @vercel/board` runs. |
 | Does the CLI generate platform app config for DIY setup? | **No: docs only** (see [Setting up webhooks](#setting-up-webhooks)). |
 | Can the board create external channels, repos, issues, or PRs? | **No.** It maps onto existing containers and only starts threads where a platform has threads in a channel. |

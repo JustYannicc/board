@@ -146,6 +146,17 @@ describe('vercel()', () => {
       'tasks: keeps labels under board. its own: a label write or a post that sets one is refused': 'passed',
       // Its other author is a platform's, imported by a sync, which only a deployment runs.
       'tasks: holds a task when anyone but its owner edits its root, which ends its claim': 'skipped',
+      // Vercel's API keeps no inboxes yet.
+      "inbox: puts a thread in the inbox of whoever it mentions, as one item however many of its messages do, and not in its writer's": 'skipped',
+      'inbox: follows a thread for whoever a message in it mentions, from that message on, until they unfollow it': 'skipped',
+      "inbox: adds what's written in a channel its reader follows, and in a thread its reader posted in, but nothing its reader wrote": 'skipped',
+      "inbox: keeps an item until its reader removes it: reading leaves it, what arrives next brings a removed one back, and after unfollowing only a mention does": 'skipped',
+      "inbox: adds a thread, or a reply by itself, by hand: each is an item of its own, and adding follows nothing": 'skipped',
+      "inbox: hides a snoozed item until something arrives in it, or its reader ends the snooze": 'skipped',
+      "inbox: lists an inbox by its threads' labels, a page at a time, the item that changed last first": 'skipped',
+      "inbox: says what changed in an inbox after a cursor: an item as it is now with what happened to it, an arrival whatever its reader did since, and one its reader removed": 'skipped',
+      "inbox: keeps a profile's inbox apart from its principal's": 'skipped',
+      "inbox: names an item by any message of its thread, and answers 404 for a message that names none, or that its reader can't read": 'skipped',
       'grants: grants a principal, lists it, and revokes it': 'passed',
       'grants: makes another grant for the same principals, and changes one by its ID': 'passed',
       "grants: keeps a grant's can as written, a pattern with no permissions included": 'passed',
@@ -3162,8 +3173,8 @@ describe('vercel()', () => {
     const author = { id: 'slack:user:U1', handle: 'jb', name: 'Julián', avatar: null, isBot: false }
     const pushed = (channel: string, message: string) => ({ id: `${channel}/${message}`, event: { kind: 'message' as const, channel, thread: `${channel}:1`, subthread: null, message, isRoot: true, text: 'hi', context: null, author }, raw: null })
     await pong.inboxPush('slack', [pushed('slack:C1', '1'), pushed('slack:C2', '1'), pushed('slack:C2', '2')])
-    expect((await pong.inbox('slack', { channel: 'slack:C1', limit: 1 })).map((entry) => entry.id)).toEqual(['slack:C1/1'])
-    expect((await pong.inbox('slack', { limit: 2 })).map((entry) => entry.id)).toEqual(['slack:C2/2', 'slack:C2/1'])
+    expect((await pong.sourceEvents('slack', { channel: 'slack:C1', limit: 1 })).map((entry) => entry.id)).toEqual(['slack:C1/1'])
+    expect((await pong.sourceEvents('slack', { limit: 2 })).map((entry) => entry.id)).toEqual(['slack:C2/2', 'slack:C2/1'])
   })
 
   it('says when an inbox event was pushed as an ISO time, from the milliseconds the API answers', async () => {
@@ -3173,7 +3184,7 @@ describe('vercel()', () => {
     const author = { id: 'slack:user:U1', handle: 'jb', name: 'Julián', avatar: null, isBot: false }
     const before = Date.now()
     await pong.inboxPush('slack', [{ id: 'e1', event: { kind: 'message' as const, channel: 'slack:C1', thread: 'slack:C1:1', subthread: null, message: '1', isRoot: true, text: 'hi', context: null, author }, raw: null }])
-    const [entry] = await pong.inbox('slack')
+    const [entry] = await pong.sourceEvents('slack')
     expect(entry!.createdAt).toBe(new Date(entry!.createdAt).toISOString())
     expect(Date.parse(entry!.createdAt)).toBeGreaterThanOrEqual(before)
   })

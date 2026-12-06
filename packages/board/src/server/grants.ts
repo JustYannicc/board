@@ -1,14 +1,20 @@
 // What a caller may do by a board's grants: plain data in, accesses out, with no I/O, so a board
 // and Vercel's API decide the same way. `@vercel/board/access` exports it.
-import { combine, compileAccess, decide, type Access, type Can, type Level, type Matched, type Permission, type WrittenCan } from './access.ts'
+import { combine, compileAccess, decide, union, type Access, type Can, type Level, type Matched, type Permission, type WrittenCan } from './access.ts'
 import type { GrantPrincipal } from './auth.ts'
 
-/** Who asks, as a verified token says, in the terms grants name them by. */
+/**
+ * Who asks, as a verified token says, in the terms grants name them by. A repository's runs are
+ * one actor, and so are an issuer's tokens for one `sub`, though a grant may ask more of a token
+ * than which actor it's for (a branch, a workflow, another claim). With `every`, the caller is
+ * every token of its actor at once, and `grantAccess` answers what any of them may do, added up.
+ * That's what an actor's inbox is filled by, never what a request is shown.
+ */
 export type Caller =
   | { kind: 'user'; userId: string }
   | { kind: 'project'; projectId: string; environment: string; teamId?: string }
-  | { kind: 'github'; repository: string; repositoryId?: string; workflowRef?: string; ref?: string; event?: string }
-  | { kind: 'oidc'; issuer: string; claims: Readonly<Record<string, unknown>> }
+  | { kind: 'github'; repository: string; repositoryId?: string; workflowRef?: string; ref?: string; event?: string; every?: true }
+  | { kind: 'oidc'; issuer: string; claims: Readonly<Record<string, unknown>>; every?: true }
   | { kind: 'app'; clientId: string }
 
 /** A grant as the decision reads it: whom it names, and what it gives where. */
@@ -67,6 +73,8 @@ export function levelOf(principal: GrantPrincipal, facts: Pick<GrantFacts, 'call
     case 'github': {
       if (caller.kind !== 'github') return null
       const same = principal.repositoryId !== undefined ? caller.repositoryId === principal.repositoryId : caller.repository === principal.repository
+      // Any run of the repository: what a grant asks of one run isn't asked.
+      if (caller.every) return same ? 'principal' : null
       // All of workflow_ref, `<repository>/<path>@<ref>`, with the token's own ref: a file named
       // `ci.yml@other.yml` isn't `ci.yml`.
       const workflow = principal.workflow === undefined || (caller.ref !== undefined && caller.workflowRef === `${caller.repository}/${principal.workflow}@${caller.ref}`)
@@ -82,6 +90,8 @@ export function levelOf(principal: GrantPrincipal, facts: Pick<GrantFacts, 'call
       return caller.kind === 'oidc' &&
         caller.issuer === principal.issuer &&
         Object.entries(principal.claims).every(([name, allowed]) => {
+          // Any token of a subject: a grant that names the subject matches by it alone. One that names none is matched as written.
+          if (caller.every && name !== 'sub' && Object.hasOwn(principal.claims, 'sub')) return true
           const value = caller.claims[name]
           if (value === undefined) return false
           const given = String(value)
@@ -144,9 +154,39 @@ function limited(access: Access, facts: GrantFacts<DecidingGrant>): Access {
  * nothing but `everyone` names it, since `everyone` lets no one in itself.
  */
 export function grantAccess<G extends DecidingGrant>(facts: GrantFacts<G>): { caller: Access; own: Access } | null {
+  if ((facts.caller.kind === 'github' || facts.caller.kind === 'oidc') && facts.caller.every) {
+    // Every token of an actor at once: what each kind of its tokens may do, added up.
+    const admitted = kinds(facts).filter((matched) => admits(facts, matched))
+    if (admitted.length === 0) return null
+    const own = (matched: readonly Matched<GrantSource<G>>[]) => matched.filter((found) => found.level !== 'everyone')
+    return { caller: limited(union(admitted.map((matched) => combine(matched))), facts), own: limited(union(admitted.map((matched) => combine(own(matched)))), facts) }
+  }
   const matched = matchedFor(facts)
   if (!admits(facts, matched)) return null
   return { caller: limited(combine(matched), facts), own: limited(combine(matchedFor(facts, true)), facts) }
+}
+
+/** A caller as every token of its actor is: with nothing a grant can ask of one token, no ref, workflow, or event, and no claim but `sub`. Only a grant that asks no more than the actor matches it. */
+function bare(caller: Caller): Caller {
+  if (caller.kind === 'github') return { kind: 'github', repository: caller.repository, ...(caller.repositoryId !== undefined ? { repositoryId: caller.repositoryId } : {}) }
+  if (caller.kind === 'oidc') return { kind: 'oidc', issuer: caller.issuer, claims: Object.hasOwn(caller.claims, 'sub') ? { sub: caller.claims.sub } : {} }
+  return caller
+}
+
+/**
+ * The grants each kind of token of an `every` caller's actor matches: the grants that ask no more
+ * of a token than its actor, which every token matches, and, for each grant that asks more, those
+ * with it. A token matches the first and any of the rest, and what it may do is within what these
+ * give, added up: the pattern that decides a channel for it, and the grants that win there, decide
+ * it in one of them. So a grant that takes a channel from one branch's runs takes it from no
+ * other's. Where a token of one such grant always matches another that takes away what the first
+ * gives, these give more than any token gets.
+ */
+function kinds<G extends DecidingGrant>(facts: GrantFacts<G>): Matched<GrantSource<G>>[][] {
+  const always = matchedFor({ ...facts, caller: bare(facts.caller) })
+  const level = new Map(always.map((found) => [found.source.grant, found.level]))
+  const more = matchedFor(facts).filter((found) => level.get(found.source.grant) !== found.level)
+  return [always, ...more.map((found) => [...always.filter((other) => other.source.grant !== found.source.grant), found])]
 }
 
 /**

@@ -113,7 +113,7 @@ describe("as(profile, { can }) on a team's board in Vercel's API", () => {
     const fixer = team.as('fixer', { can: DEV })
     expect((await fixer.post('dev', 'on it')).by.actor).toBe('vercel:project:prj_pong:production+fixer')
     await expect(fixer.post('ops', 'not here')).rejects.toMatchObject({ status: 403 })
-    await expect(fixer.inbox('slack')).rejects.toMatchObject({ status: 403 })
+    await expect(fixer.sourceEvents('slack')).rejects.toMatchObject({ status: 403 })
     expect((await team.as('fixer').post('ops', 'here, yes')).by.profile).toBe('fixer')
   })
 

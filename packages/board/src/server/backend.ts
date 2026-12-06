@@ -139,6 +139,13 @@ export type BoardBinding = {
    * snapshot, so what it checks is what it appends to.
    */
   accessNow(principal: Known, grants?: readonly StoredGrant[]): Promise<Access | null>
+  /**
+   * What any token of a principal's actor may do now, under board()'s defaults and the board's
+   * grants, whatever narrows this one: a repository's runs are one actor, whichever branch or
+   * workflow a grant asks of a run. Null once none may do anything. A backend that keeps inboxes
+   * fills an actor's by it, and shows each request only what that request may read.
+   */
+  actorAccess(principal: Known): Promise<Access | null>
   /** Which grants, or which rule, decide `channel` for a principal under board()'s `access`, and what they give: what `explain` answers. */
   explain(principal: Known, channel: string): Promise<Decided>
   /** The board's own Vercel project and team, as board() knows them: what discovery names, for clients to mint tokens with. */

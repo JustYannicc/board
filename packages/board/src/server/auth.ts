@@ -384,7 +384,7 @@ export const userIdOf = (id: string) => id.split(':').slice(2).join(':')
  * is when its token's `owner_id` is the board's `team`. Null for one no grant names, such as the
  * board's own code.
  */
-export function callerFacts(principal: Known, facts: TokenFacts | null, team: string | null): Pick<GrantFacts, 'caller' | 'member' | 'teamProject'> | null {
+export function callerFacts(principal: Known, facts: TokenFacts | null, team: string | null, every = false): Pick<GrantFacts, 'caller' | 'member' | 'teamProject'> | null {
   const claims = facts?.claims ?? {}
   if (principal.kind === 'person') return { caller: { kind: 'user', userId: userIdOf(principal.id) }, member: true }
   if (facts?.issuer === 'vercel')
@@ -406,9 +406,10 @@ export function callerFacts(principal: Known, facts: TokenFacts | null, team: st
         ...(claims.workflow_ref !== undefined ? { workflowRef: String(claims.workflow_ref) } : {}),
         ...(claims.ref !== undefined ? { ref: String(claims.ref) } : {}),
         ...(claims.event_name !== undefined ? { event: String(claims.event_name) } : {}),
+        ...(every ? { every: true as const } : {}),
       },
     }
-  if (facts?.issuer === 'oidc') return { caller: { kind: 'oidc', issuer: facts.iss, claims } }
+  if (facts?.issuer === 'oidc') return { caller: { kind: 'oidc', issuer: facts.iss, claims, ...(every ? { every: true as const } : {}) } }
   return null
 }
 
@@ -466,9 +467,9 @@ export function createAuthority(options: {
   grants?: (() => Promise<readonly StoredGrant[]>) | null
 }) {
   /** What `grantAccess` decides `principal` from: the grants of `snapshot`, when given, or as they are now. Null facts for one no grant names. */
-  async function factsFor(principal: Known, facts: TokenFacts | null, team: string | null, snapshot?: readonly StoredGrant[]): Promise<{ grants: readonly StoredGrant[]; facts: GrantFacts<StoredGrant> | null }> {
+  async function factsFor(principal: Known, facts: TokenFacts | null, team: string | null, snapshot?: readonly StoredGrant[], every = false): Promise<{ grants: readonly StoredGrant[]; facts: GrantFacts<StoredGrant> | null }> {
     const grants = snapshot ?? (options.grants ? await options.grants() : [])
-    const known = callerFacts(principal, facts, team)
+    const known = callerFacts(principal, facts, team, every)
     return { grants, facts: known ? { ...known, grants } : null }
   }
 
@@ -477,7 +478,7 @@ export function createAuthority(options: {
    * its environment, and for anyone else, the grants that name it. `everyone` lets no one in: a
    * 401 or 403 that says which grant would, when nothing else names it.
    */
-  async function byGrants(principal: Known, facts: TokenFacts | null, snapshot?: readonly StoredGrant[]): Promise<Resolved> {
+  async function byGrants(principal: Known, facts: TokenFacts | null, snapshot?: readonly StoredGrant[], every = false): Promise<Resolved> {
     const claims = facts?.claims ?? {}
     const own = facts?.issuer === 'vercel' ? await options.project() : null
     const environment = String(claims.environment ?? '')
@@ -487,7 +488,7 @@ export function createAuthority(options: {
     const ownDeployment = own !== null && own.id !== null && claims.project_id === own.id
     if (ownDeployment && here !== null && environment === here) return { fixed: FULL_ACCESS }
     if (!facts) throw forbidden("this token can't use this board")
-    const { grants, facts: found } = await factsFor(principal, facts, own?.teamId ?? null, snapshot)
+    const { grants, facts: found } = await factsFor(principal, facts, own?.teamId ?? null, snapshot, every)
     if (found && admits(found)) return { facts: found }
     // An issuer a grant names is trusted: its token just isn't one the grant lets in.
     if (facts.issuer === 'oidc' && !grantIssuers(grants).includes(facts.iss)) throw unauthorized(`untrusted issuer: ${facts.iss}`)
@@ -512,7 +513,7 @@ export function createAuthority(options: {
    * `byGrants` says. A host's principal is what its kind is, until it expires. A 401 or 403 when
    * it may do nothing.
    */
-  async function resolve(principal: Known, snapshot?: readonly StoredGrant[]): Promise<Resolved> {
+  async function resolve(principal: Known, snapshot?: readonly StoredGrant[], every = false): Promise<Resolved> {
     const hosted = principal.facts?.issuer === 'host'
     // A platform user sync writes as is `external` too, but one a host's verifier returns is the host's to give access.
     if (principal.id.startsWith('board:') || (principal.kind === 'external' && !hosted)) return { fixed: FULL_ACCESS }
@@ -528,15 +529,15 @@ export function createAuthority(options: {
       return { facts: facts! }
     }
     // A host's says nothing past its ID, as a principal stored before the board kept claims.
-    return byGrants(principal, (hosted ? undefined : principal.facts) ?? factsFromId(principal.id), snapshot)
+    return byGrants(principal, (hosted ? undefined : principal.facts) ?? factsFromId(principal.id), snapshot, every)
   }
 
   /**
    * What a principal may do now, narrowed by its scope, or under `snapshot`, grants as a write is
    * about to change them. A 401 or 403 when it may do nothing.
    */
-  async function grant(principal: Known, snapshot?: readonly StoredGrant[]): Promise<Access> {
-    const resolved = await resolve(principal, snapshot)
+  async function grant(principal: Known, snapshot?: readonly StoredGrant[], every = false): Promise<Access> {
+    const resolved = await resolve(principal, snapshot, every)
     const scope = principal.scope === undefined ? undefined : parseCan(principal.scope)
     if ('fixed' in resolved) return scope === undefined ? resolved.fixed : resolved.fixed.narrow(scope)
     const decided = grantAccess({ ...resolved.facts, ...(scope !== undefined ? { can: scope } : {}) })
@@ -544,10 +545,10 @@ export function createAuthority(options: {
     return decided.caller
   }
 
-  /** What a stored principal (a schedule's creator, a watcher's registrant) may do now: null once nothing. */
-  async function accessNow(principal: Known, snapshot?: readonly StoredGrant[]): Promise<Access | null> {
+  /** What `grant` says, or null once it's nothing. */
+  async function orNothing(access: Promise<Access>): Promise<Access | null> {
     try {
-      return await grant(principal, snapshot)
+      return await access
     } catch (error) {
       const status = (error as { status?: number }).status
       if (status === 401 || status === 403) return null
@@ -555,7 +556,17 @@ export function createAuthority(options: {
     }
   }
 
-  return { grant, accessNow, resolve }
+  /** What a stored principal (a schedule's creator, a watcher's registrant) may do now: null once nothing. */
+  const accessNow = (principal: Known, snapshot?: readonly StoredGrant[]): Promise<Access | null> => orNothing(grant(principal, snapshot))
+
+  /**
+   * What any token of a principal's actor may do now, whatever narrows this one: a repository's
+   * runs are one actor, whichever branch or workflow a grant asks of a run. Null once none may do
+   * anything. It decides what's kept for the actor, as its inbox, and never what a request is shown.
+   */
+  const actorAccess = (principal: Known): Promise<Access | null> => orNothing(grant({ id: principal.id, kind: principal.kind, handle: principal.handle, ...(principal.facts ? { facts: principal.facts } : {}) }, undefined, true))
+
+  return { grant, accessNow, actorAccess, resolve }
 }
 
 /**

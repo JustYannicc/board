@@ -20,7 +20,15 @@ import {
   InboxAckBody,
   InboxNextQuery,
   InboxPushBody,
-  InboxQuery,
+  SourceEventsQuery,
+  InboxItemsQuery,
+  InboxEventsQuery,
+  AddInboxItemBody,
+  RemoveInboxItemBody,
+  MarkInboxItemBody,
+  SnoozeInboxItemBody,
+  FollowBody,
+  FollowsQuery,
   LabelBody,
   MatchesQuery,
   PostBody,
@@ -66,10 +74,10 @@ import { SYNC, type Caller, type InboxDelivery, type ProtocolMethods, type SelfC
 import { hostTrusted, type Board, type BoardContext } from './board.ts'
 import { derivedId, sha256 } from '../client/ids.ts'
 import { claimsOf, KNOWN_AGENTS, viaOf } from './actors.ts'
-import { importedHandle, userIdOf } from '../contract/profiles.ts'
+import { actorParts, importedHandle, userIdOf } from '../contract/profiles.ts'
 import type { CallerRequest } from './auth.ts'
 import { avatarSvg } from './avatars.ts'
-import { badRequest, batchTooLarge, HttpError, json, notFound, toErrorResponse } from './errors.ts'
+import { badRequest, batchTooLarge, forbidden, HttpError, json, notFound, toErrorResponse } from './errors.ts'
 import { extractMentions, settleMentions, type Mentioned, type MentionedActor } from '../contract/mentions.ts'
 import { DroppedError, runMiddleware, type Write, type WriteSource } from './middleware.ts'
 import { createRouter, METHODS, openapi, queryObject, readCapped, readJson } from './routing.ts'
@@ -257,7 +265,29 @@ async function inputOf(name: Method, request: Request, url: URL, params: Record<
     case 'inboxAck':
       return { key, id, ...InboxAckBody.parse(await body()) }
     case 'inbox':
-      return { key, ...InboxQuery.parse(queryObject(url)) }
+      return { key, ...SourceEventsQuery.parse(queryObject(url)) }
+    case 'inboxItems':
+      return InboxItemsQuery.parse(queryObject(url))
+    case 'inboxEvents': {
+      const query = InboxEventsQuery.parse(queryObject(url))
+      // SSE's own resume header, as on `/events`.
+      const last = request.headers.get('last-event-id')
+      if (query.after === undefined && last && Ref.safeParse(last).success) query.after = last
+      return query
+    }
+    case 'addInboxItem':
+      return AddInboxItemBody.parse(await body())
+    case 'removeInboxItem':
+      return RemoveInboxItemBody.parse(await body())
+    case 'markInboxItem':
+      return MarkInboxItemBody.parse(await body())
+    case 'snoozeInboxItem':
+      return SnoozeInboxItemBody.parse(await body())
+    case 'follow':
+    case 'unfollow':
+      return FollowBody.parse(await body())
+    case 'follows':
+      return FollowsQuery.parse(queryObject(url))
     case 'typing':
       return { id, ...(TypingBody.parse(await body()) ?? {}) }
     case 'readSource':
@@ -390,6 +420,20 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     'identity' in caller ? caller.identity.principal.access : caller.can !== undefined ? FULL_ACCESS.narrow(parseCan(caller.can)) : null
   /** Whether `caller` is narrowed with a `can`: a request's x-board-can, or a handle's from `as()`. */
   const narrowed = (caller: Caller) => ('identity' in caller ? caller.identity.principal.scope !== undefined : caller.can !== undefined)
+
+  /** The methods of a caller's own inbox. */
+  const INBOX_METHODS: ReadonlySet<string> = new Set(['inboxItems', 'inboxEvents', 'addInboxItem', 'removeInboxItem', 'markInboxItem', 'snoozeInboxItem', 'follow', 'unfollow', 'follows'])
+
+  /**
+   * An inbox is its actor's own. A caller narrowed with a `can` has the inbox of the profile it
+   * writes as: `as('fixer', { can })` is fixer's. With no profile it would be reading its
+   * principal's own, which isn't a narrowed caller's to read, so there it has none.
+   */
+  function ownInbox(caller: Caller): void {
+    if (!narrowed(caller)) return
+    const profile = 'identity' in caller ? actorParts(caller.identity.actor.id).profile : (caller.profile ?? null)
+    if (profile === null) throw forbidden("a caller narrowed with `can` has the inbox of the profile it writes as, and this one names none: its principal's inbox isn't its to read")
+  }
 
   /** Who this deployment's own code is on its backend, asked once each: the middleware is told who's writing. */
   const selves = new Map<string, Promise<{ principal: string; actor: Actor }>>()
@@ -1006,6 +1050,7 @@ export async function createServe(context: BoardContext): Promise<Serve> {
         return backend.inbox(caller, query, signal)
       }
       default: {
+        if (INBOX_METHODS.has(name)) ownInbox(caller)
         const method = backend[name] as unknown
         if (typeof method !== 'function') throw notFound(`no route: ${name}`)
         return (method as (caller: Caller, input: unknown, signal: AbortSignal) => Promise<unknown>).call(backend, caller, input, signal)
@@ -1028,11 +1073,16 @@ export async function createServe(context: BoardContext): Promise<Serve> {
    * `Last-Event-ID` resumes exactly. A request's caller is worked out again for each page, so what
    * `access` says now holds, and a token that runs out ends it.
    */
-  async function sse(caller: Caller, query: Protocol['events']['input'], request: Request, identify: (() => Promise<Caller>) | null): Promise<Response> {
+  async function sse<Name extends 'events' | 'inboxEvents'>(name: Name, caller: Caller, query: Protocol[Name]['input'], request: Request, identify: (() => Promise<Caller>) | null): Promise<Response> {
+    // The board's feed as `board` events, an inbox's as `inbox` events.
+    const kind = name === 'events' ? 'board' : 'inbox'
+    if (name === 'inboxEvents') ownInbox(caller)
+    type Page = { events: readonly { cursor: string }[]; cursor: string }
+    const read = (as: Caller, input: object, signal: AbortSignal) => (backend[name] as (caller: Caller, input: object, signal: AbortSignal) => Promise<Page>).call(backend, as, input, signal)
     // The first page now, so a bad cursor or a refusal answers as an error instead of a stream.
     // The feed's newest events (`last`) are the stream's first page, and it goes on from their cursor.
-    const { last, ...following } = query
-    const first = await backend.events(caller, last !== undefined ? query : { ...query, wait: 0 }, request.signal)
+    const { last, ...following } = query as { last?: number }
+    const first = await read(caller, last !== undefined ? query : { ...query, wait: 0 }, request.signal)
     const encoder = new TextEncoder()
     const controller = new AbortController()
     const deadline = Date.now() + streamMaxMs
@@ -1050,13 +1100,13 @@ export async function createServe(context: BoardContext): Promise<Serve> {
           let page = first
           let after: string | undefined
           for (;;) {
-            for (const event of page.events) send(`id: ${event.cursor}\nevent: board\ndata: ${JSON.stringify(event)}\n\n`)
+            for (const event of page.events) send(`id: ${event.cursor}\nevent: ${kind}\ndata: ${JSON.stringify(event)}\n\n`)
             // Filtered-out events still advance the client's cursor with a bare `id:`, the first page's included.
             if (page.cursor !== (page.events.at(-1)?.cursor ?? after)) send(`id: ${page.cursor}\n\n`)
             after = page.cursor
             const left = deadline - Date.now()
             if (signal.aborted || left <= 0) break
-            page = await backend.events(identify ? await identify() : caller, { ...following, after, wait: Math.min(300, left / 1000) }, signal)
+            page = await read(identify ? await identify() : caller, { ...following, after, wait: Math.min(300, left / 1000) }, signal)
           }
         } catch (error) {
           if (!signal.aborted) console.error('[board] feed failed', error)
@@ -1133,8 +1183,8 @@ export async function createServe(context: BoardContext): Promise<Serve> {
       const asked = own ? null : requestOf(request, at)
       const caller: Caller = own ?? (await callerOf(asked!))
       const input = await inputOf(target.name, request, url, match.params)
-      if (target.name === 'events' && (request.headers.get('accept') ?? '').includes('text/event-stream'))
-        return await sse(caller, input as Protocol['events']['input'], request, asked ? () => callerOf(asked) : null)
+      if ((target.name === 'events' || target.name === 'inboxEvents') && (request.headers.get('accept') ?? '').includes('text/event-stream'))
+        return await sse(target.name, caller, input as Protocol['events' | 'inboxEvents']['input'], request, asked ? () => callerOf(asked) : null)
       const output = injected && 'platform' in injected ? await asPlatform(target.name, injected, input, request.signal) : await invoke(target.name, caller, input, request.signal)
       if (target.name === 'attachment') return attachmentResponse(output as Protocol['attachment']['output'])
       // A channel that was there already is answered, not created.

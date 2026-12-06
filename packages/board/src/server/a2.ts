@@ -13,7 +13,7 @@ import { type Actor, type ExternalCopy, type Message } from '../contract/folds.t
 import { importedHandle, shownName, userIdOf } from '../contract/profiles.ts'
 import { extractMentions, isEmail, replaceMentions } from '../contract/mentions.ts'
 import { ATTACHMENT_BYTES_MAX, ATTACHMENTS_PER_MESSAGE_MAX, IMPORT_BYTES_MAX, MESSAGE_TEXT_MAX, platformAvatar, RemoteWatcherId, type Labels } from '../contract/schemas.ts'
-import { CHANNELS_LIMIT_DEFAULT, INBOX_EVENT_ID_MAX, REGISTERED_WATCHERS_MAX, type Discovery, type InboxEntry, type Me, type ScheduleView } from '../api/routes.ts'
+import { CHANNELS_LIMIT_DEFAULT, INBOX_EVENT_ID_MAX, REGISTERED_WATCHERS_MAX, type Discovery, type SourceEvent, type Me, type ScheduleView } from '../api/routes.ts'
 import type { Protocol } from '../api/protocol.ts'
 import { FULL_ACCESS, parseCan, type Access, type Permission } from './access.ts'
 import { authenticates, type Granted } from './auth.ts'
@@ -26,6 +26,7 @@ import { eventView, foldEvent, indexOf, lastFeed, loadBefore, OWN_CODE, pollFeed
 import { createReads, tablesConsumer } from './reads.ts'
 import { createdBy, createSchedules, type Schedule } from './schedules.ts'
 import { createTasks, taskLimits } from './tasks.ts'
+import { createInbox } from './inbox.ts'
 import type { BoardStore, MessageFilter, ThreadPosition } from '../store/types.ts'
 import { compileWatcher, createWatchers, ID, registrantSession } from './watch.ts'
 import { ack, pull, pullInbox, type QueueSession } from './registered.ts'
@@ -260,6 +261,7 @@ function build(options: A2Options, binding: BoardBinding) {
   })
   const schedules = createSchedules({ store: log, scheduler: options.scheduler })
   const tasks = createTasks({ store: log, scheduler: options.scheduler })
+  const inbox = createInbox({ store: log })
   const projection = tablesConsumer(store.tables)
 
   /** Sync's delivery in progress here: its receipts are its consumer's appends, fenced by its attempt. */
@@ -290,7 +292,7 @@ function build(options: A2Options, binding: BoardBinding) {
       })
     : undefined
 
-  // The tables, watchers, and sync each keep their own place in the board's log.
+  // The tables, watchers, and sync each keep their own place in the board's log. An inbox is no consumer of it: each reader's own requests go through it.
   const consumers = [projection, watchers.boardConsumer, outbound].filter((consumer) => consumer !== undefined)
   const server = createServer({
     contract: boardContract,
@@ -336,6 +338,7 @@ function build(options: A2Options, binding: BoardBinding) {
   // posts as its creator, through board(), so the middleware sees it.
   schedules.bind({ writes, accessNow: binding.accessNow, send: async (identity, origin, input) => sendAs(identity, origin, input) })
   tasks.bind({ writes })
+  inbox.bind({ session, reads, accessNow: (principal) => binding.accessNow(principal), actorAccess: (principal) => binding.actorAccess(principal) })
   watchers.bind({ reads })
 
   /**
@@ -497,6 +500,15 @@ function build(options: A2Options, binding: BoardBinding) {
       }
       return body
     },
+    inboxItems: async (caller, query, signal) => inbox.items(await identityOf(caller), query, signal),
+    inboxEvents: async (caller, query, signal) => inbox.events(await identityOf(caller), query, signal),
+    addInboxItem: async (caller, body, signal) => inbox.add(await identityOf(caller), body, signal),
+    removeInboxItem: async (caller, body, signal) => inbox.remove(await identityOf(caller), body, signal),
+    markInboxItem: async (caller, body, signal) => inbox.mark(await identityOf(caller), body, signal),
+    snoozeInboxItem: async (caller, body, signal) => inbox.snooze(await identityOf(caller), body, signal),
+    follow: async (caller, body, signal) => inbox.follow(await identityOf(caller), body, signal),
+    unfollow: async (caller, body, signal) => inbox.unfollow(await identityOf(caller), body, signal),
+    follows: async (caller, query, signal) => inbox.follows(await identityOf(caller), query, signal),
     async channels(caller, { prefix, after, limit = CHANNELS_LIMIT_DEFAULT }) {
       const { principal } = (await identityOf(caller))
       const { state, index } = await session.state(channelsReducer)
@@ -1163,13 +1175,13 @@ function build(options: A2Options, binding: BoardBinding) {
       // x-board-can reads, as a sandbox's policy never reaches them.
       const { principal } = (await needSync(caller, 'read an inbox', true))
       const everywhere = principal.access.everywhere('sync')
-      const entries: InboxEntry[] = []
+      const entries: SourceEvent[] = []
       if (everywhere) {
         const channels = channel !== undefined ? [channel] : Object.keys((await inboxes.state(inboxesReducer)).state).filter((found) => found.startsWith(`${key}:`))
         for (const found of channels)
           for (const event of await inboxServer.session(inboxSession(found)).history())
             if (event.type === 'external.received' && event.payload.sync === key)
-              entries.push({ id: event.id, channel: found, createdAt: new Date(event.createdAt).toISOString(), sync: key, event: event.payload.event, raw: rawOf(event.payload) } as InboxEntry)
+              entries.push({ id: event.id, channel: found, createdAt: new Date(event.createdAt).toISOString(), sync: key, event: event.payload.event, raw: rawOf(event.payload) } as SourceEvent)
       }
       const pushers = new Set([principal.id, ...(everywhere ? Object.keys((await registry.state()).byOwner) : [])])
       for (const pusher of pushers)
@@ -1177,7 +1189,7 @@ function build(options: A2Options, binding: BoardBinding) {
           const pushed = event.payload as { inbox?: string; event?: { sync: string; event: PlatformEvent } & KeptRaw }
           if (event.type !== 'watch.matched' || pushed.inbox !== key || !pushed.event) continue
           if (channel !== undefined && pushed.event.event.channel !== channel) continue
-          entries.push({ id: event.id, channel: pushed.event.event.channel, createdAt: new Date(event.createdAt).toISOString(), sync: pushed.event.sync, event: pushed.event.event, raw: rawOf(pushed.event) } as InboxEntry)
+          entries.push({ id: event.id, channel: pushed.event.event.channel, createdAt: new Date(event.createdAt).toISOString(), sync: pushed.event.sync, event: pushed.event.event, raw: rawOf(pushed.event) } as SourceEvent)
         }
       return { events: entries.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, limit ?? 50) }
     },
@@ -1393,7 +1405,7 @@ function build(options: A2Options, binding: BoardBinding) {
   }
 
   // The inbox's second and the watchers' last, where tests and tools look for them.
-  const servers = [server, inboxServer, schedules.server, registry.server, tasks.server, watchers.server]
+  const servers = [server, inboxServer, schedules.server, registry.server, tasks.server, inbox.server, watchers.server]
   return {
     methods,
     schedules,

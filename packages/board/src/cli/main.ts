@@ -2163,7 +2163,7 @@ async function run(command: string | undefined, args: string[]): Promise<number>
     case 'inbox': {
       const key = args[0]
       if (!key) throw usage('Missing the sync entry whose inbox to read, such as slack.', { reason: 'missing_arguments' })
-      const events = await client().inbox(key, {
+      const events = await client().sourceEvents(key, {
         ...(args[1] ? { channel: args[1] } : {}),
         ...(flags.limit ? { limit: Number(flags.limit) } : {}),
       })

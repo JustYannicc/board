@@ -5,6 +5,7 @@ import type { Attachment } from '../contract/schemas.ts'
 import type {
   AckBody,
   ActorsQuery,
+  AddInboxItemBody,
   ActorView,
   AssignTaskBody,
   TaskNeedsBody,
@@ -37,16 +38,25 @@ import type {
   GrantView,
   UpdateGrantBody,
   ExplainQuery,
+  FollowBody,
+  FollowsQuery,
+  FollowView,
   Explanation,
   EventsQuery,
   InboxAckBody,
-  InboxEntry,
-  InboxItem,
+  SourceEvent,
+  InboxEventsPage,
+  InboxEventsQuery,
+  LeasedSourceEvent,
+  InboxItemsQuery,
+  InboxItemView,
+  InboxPage,
   InboxNextQuery,
   InboxPushBody,
-  InboxQuery,
+  SourceEventsQuery,
   LinkedQuery,
   LabelBody,
+  MarkInboxItemBody,
   MatchesQuery,
   MatchView,
   Me,
@@ -56,6 +66,7 @@ import type {
   ReactBody,
   RegisterBody,
   RegistrationView,
+  RemoveInboxItemBody,
   ManagedSyncBody,
   ManagedSyncsQuery,
   ManagedSyncView,
@@ -64,6 +75,7 @@ import type {
   ScheduleView,
   SchemaBody,
   SchemaView,
+  SnoozeInboxItemBody,
   SourceJoin,
   SourceJoinBody,
   SourceRead,
@@ -98,6 +110,26 @@ export type Protocol = {
   /** Where the board is and what it syncs, for a client to mint a token from: it needs none itself. */
   discovery: { input: Nothing; output: Discovery }
   me: { input: Nothing; output: Me }
+  /**
+   * The caller's inbox: the threads that reached them (a mention, a thread or a channel they follow) and
+   * what they added, one item a thread, the item that changed last first. 501 `no_inbox` where the board
+   * keeps none, as every inbox method answers there.
+   */
+  inboxItems: { input: Input<typeof InboxItemsQuery>; output: InboxPage }
+  /** Long-polls with `wait`, as `events` does: board() serves SSE from it. */
+  inboxEvents: { input: Input<typeof InboxEventsQuery>; output: InboxEventsPage }
+  /** The item, as it is now: adding one that's there leaves it as it is. 404 `message_not_found` for what the caller can't read. */
+  addInboxItem: { input: Input<typeof AddInboxItemBody>; output: { item: InboxItemView } }
+  /** `removed` is false when there was no such item. */
+  removeInboxItem: { input: Input<typeof RemoveInboxItemBody>; output: { removed: boolean } }
+  /** 404 `not_in_inbox` for a message that names no item of the caller's, as snoozing one answers. */
+  markInboxItem: { input: Input<typeof MarkInboxItemBody>; output: { item: InboxItemView } }
+  snoozeInboxItem: { input: Input<typeof SnoozeInboxItemBody>; output: { item: InboxItemView } }
+  /** Following what's followed already answers the follow as it is. */
+  follow: { input: Input<typeof FollowBody>; output: { follow: FollowView } }
+  /** `unfollowed` is false when the caller didn't follow it. */
+  unfollow: { input: Input<typeof FollowBody>; output: { unfollowed: boolean } }
+  follows: { input: Input<typeof FollowsQuery>; output: { follows: FollowView[]; older: string | null } }
   channels: { input: Input<typeof ChannelsQuery>; output: ChannelsPage }
   /** `created` is false for a channel that was there already, made by a post or another create. */
   createChannel: { input: Input<typeof CreateChannelBody>; output: { channel: ChannelView; created: boolean } }
@@ -221,10 +253,10 @@ export type Protocol = {
   /** Platform events into the caller's inbox, deduplicated by their platform IDs. */
   inboxPush: { input: Key & Input<typeof InboxPushBody>; output: { ok: true } }
   /** The caller's next inbox events, leased, one platform thread at a time and in order. */
-  inboxNext: { input: Key & Input<typeof InboxNextQuery>; output: { items: InboxItem[] } }
+  inboxNext: { input: Key & Input<typeof InboxNextQuery>; output: { items: LeasedSourceEvent[] } }
   inboxAck: { input: Key & Id & Input<typeof InboxAckBody>; output: { ok: true } }
   /** Raw platform events, newest first, for debugging sync. */
-  inbox: { input: Key & Input<typeof InboxQuery>; output: { events: InboxEntry[] } }
+  inbox: { input: Key & Input<typeof SourceEventsQuery>; output: { events: SourceEvent[] } }
 }
 
 export type Method = keyof Protocol
