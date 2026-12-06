@@ -99,6 +99,32 @@ describe('the CLI on a board that runs a sync', () => {
     })
   })
 
+  it("lists the raw events a sync entry received, newest first, and one platform channel's when it's named", async () => {
+    const receive = (id: string, text: string) =>
+      synced.fetch(
+        new Request(`${url}/webhooks/slack`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ type: 'message', threadId: `slack:C1:${id}`, id, text, user: 'U_ADA' }),
+        }),
+      )
+    await receive('300', 'the first of two\nand its second line')
+    await receive('301', 'the second of two')
+    let rows: string[] = []
+    // Each look is a run of the CLI, and the event is the sync's to record: long enough for both on a slow runner.
+    await vi.waitFor(async () => {
+      rows = (await on(['sources', 'slack', 'events', '--limit', '2'])).stdout.trimEnd().split('\n')
+      expect(rows.map((row) => row.replace(/^\S+/, '<when>'))).toEqual(['<when>  slack:C1  message  U_ADA  the second of two', '<when>  slack:C1  message  U_ADA  the first of two'])
+    }, { timeout: 15_000, interval: 250 })
+    expect(rows.every((row) => !Number.isNaN(Date.parse(row.split('  ')[0]!)))).toBe(true)
+    const listed = async (...args: string[]) => (JSON.parse((await on(['sources', 'slack', 'events', ...args, '--json'])).stdout) as { events: { channel: string; event: { text?: string } }[] }).events
+    expect((await listed('C1', '--limit', '1')).map((entry) => [entry.channel, entry.event.text])).toEqual([['slack:C1', 'the second of two']])
+    // A channel by its name there, which the board that runs the entry finds: nothing came from this one.
+    expect(await listed('#project-vercel-kit')).toEqual([])
+    // `inbox` is the reader's own: it lists no sync entry's events, and says where they are.
+    expect(await on(['inbox', 'slack'])).toMatchObject({ code: 2, stdout: '', stderr: expect.stringContaining('vb sources slack events') })
+  })
+
   it("reads the thread a Slack link names, and says where a thread is synced, with each copy's link", async () => {
     await synced.fetch(
       new Request(`${url}/webhooks/slack`, {

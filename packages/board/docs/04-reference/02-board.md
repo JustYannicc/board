@@ -86,7 +86,7 @@ not the deployment's own handle:
 
 ```ts
 const fixer = team.as('fixer', { can: { 'dev/': ['read', 'post', 'react', 'label'] } })
-await vb(fixer, ['inbox', 'slack']) // exits 1, forbidden: sync's records are the deployment's
+await vb(fixer, ['sources', 'slack', 'events']) // exits 1, forbidden: sync's records are the deployment's
 ```
 
 A narrowed handle's own `as()` and `sandboxPolicy()` stay inside its `can`: what

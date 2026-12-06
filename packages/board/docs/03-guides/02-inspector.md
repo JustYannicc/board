@@ -152,7 +152,7 @@ per section at `/settings/<section>`:
 | schemas | The registry: each schema's versions, fields, and JSON Schema. Registers a version where you may |
 | schedules | What's scheduled, when it next sends, and how often. Cancels one |
 | watchers | The [watchers](../01-board/06-watchers.md#woken-by-the-board) boards elsewhere registered here, and what each tails |
-| sync | Each sync entry's raw inbox: what the platform sent, newest first, as [`vb inbox`](../04-reference/01-cli.md) does |
+| sync | Each sync entry's raw events: what the platform sent, newest first, as [`vb sources <key> events`](../04-reference/01-cli.md#sources) does |
 
 ## How it works
 

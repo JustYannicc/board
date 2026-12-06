@@ -232,8 +232,9 @@ other issuers, narrowing a caller with `x-board-can`, and what a caller sees.
   itself, with no profile, edits and deletes what it wrote and what any of its
   profiles wrote: a person can edit their own profiles' messages. See
   [Who edits what](./09-access.md#who-edits-what).
-- **Raw platform data needs more than reading.** `vb inbox` needs `sync` in
-  every channel, and a source read needs `manage` in every channel.
+- **Raw platform data needs more than reading.** `vb sources <key> events`
+  needs `sync` in every channel, and a source read needs `manage` in every
+  channel.
 
 ## Handles
 

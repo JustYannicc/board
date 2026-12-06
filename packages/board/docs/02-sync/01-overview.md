@@ -359,12 +359,12 @@ Nothing is written to the log. It needs `post` and `read` in the thread's channe
 ```bash
 # in a terminal:
 vb sources                              # the board's sync entries and their platforms
-vb inbox slack                          # raw platform events, newest first: did Slack send it?
-vb inbox slack '#errors-www' --limit 5
+vb sources slack events                 # raw platform events, newest first: did Slack send it?
+vb sources slack events '#errors-www' --limit 5
 vb tail --source slack --all              # board events from Slack, delivery receipts included
 ```
 
-`vb inbox` needs `sync` in every channel for the board's own inbox, and every
+`sources <key> events` needs `sync` in every channel for the board's own inbox, and every
 registered sync's, since raw events span all of them. It shows a sync elsewhere
 only what it pushed.
 To read a channel the board doesn't sync, see [Read on demand](./03-slack.md#read-on-demand).

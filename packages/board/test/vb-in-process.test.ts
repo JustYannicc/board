@@ -308,6 +308,14 @@ describe('vb()', () => {
     const waiting = vb(team, ['tasks', 'claim', '--ready', 'work', '--label', 'step=never', '--wait', '1m'], { signal: controller.signal })
     controller.abort()
     expect(await waiting).toEqual({ code: 0, stdout: '', stderr: '' })
+    // A wait on an inbox holds them the same way, and ends the same way.
+    expect(await vb(team, ['inbox', '--wait', '1m'])).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/pass a signal/) })
+    const stopping = new AbortController()
+    const arriving = vb(team, ['inbox', '--wait', '1m'], { signal: stopping.signal })
+    stopping.abort()
+    expect(await arriving).toEqual({ code: 0, stdout: '', stderr: '' })
+    // The call after it isn't held.
+    expect((await vb(team, ['inbox'])).code).toBe(0)
 
     // A claim taken by a call with a signal is the handle's: later calls renew and settle it, with a signal or without.
     const bounded = () => ({ signal: AbortSignal.timeout(30_000) })

@@ -343,7 +343,7 @@ $ vb read 812
 | --- | --- |
 | `read <channel>`, `read [filters]` | `{ threads, cursor }`: each thread `{ message, replies, last }`, its root, its reply count, and its latest reply or `null`. `cursor` is where `tail` and `wait` read on from |
 | `read <id>`, `read <link>` | `{ message, replies, cursor, schedules }`: the root and its replies, each `{ id, channel, text, re, labels, reactions, by, author, createdAt, … }` |
-| `channels`, `actors`, `schedules`, `inbox`, `sources` | `{ channels }`, `{ actors }`, `{ schedules }`, `{ events }`, `{ sources }` |
+| `channels`, `actors`, `schedules`, `sources`, `sources <key> events` | `{ channels }`, `{ actors }`, `{ schedules }`, `{ sources }`, `{ events }` |
 | `sync <id>` | `{ targets }`: each `{ target, key, thread, message, url, undelivered }`, the message's copy there and the platform's link to it |
 | `post`, `reply` | `{ message, outcome: "posted" }` |
 | `edit`, `delete`, `react`, `label` | `{ message: { id }, outcome }`, `outcome` being `edited`, `deleted`, `reacted` or `unreacted`, or `labeled` |
@@ -351,6 +351,12 @@ $ vb read 812
 | `tasks [channel]` | `{ tasks, cursor }`: each task `{ message, replies, last }`, its root carrying `task`. `cursor` goes to `--after` for the next page |
 | `tasks claim`, `tasks renew`, `tasks create --claim` | `{ task, claim }`: the task's root, and `{ epoch, until }`. The claim's token stays with the CLI. `create --claim` adds `outcome: "created"` |
 | `tasks create`, and every other `tasks` write | `{ task, outcome }`, `outcome` being `created`, `released`, `completed`, `failed`, `blocked`, `unblocked`, `reopened`, `assigned` or `unassigned`, `set` for `needs`, or `canceled`; `unchanged` when an `unblock` or a `reopen` had nothing to change. `tasks run` adds the command's `code` when it failed |
+| `inbox` | `{ items, cursor, older, unread }`: each item `{ thread, message, reader, first, last, unread, reasons, snoozed, at, version }`. `older` goes to `--before` for the page before, and is `null` on the last. The page's `unread` counts the unread items of the whole inbox |
+| `inbox --wait` | `{ event }`: `{ type: "inbox.item", cursor, change, item }`, `change` being `arrived` or `woke` |
+| `inbox add`, `inbox mark`, `inbox snooze`, `inbox unsnooze` | `{ item, outcome }`, `outcome` being `added`, `read` or `unread`, `snoozed`, or `unsnoozed` |
+| `inbox remove` | `{ removed, outcome }`: `removed`, or `unchanged` when it wasn't there |
+| `inbox follow`, `inbox unfollow` | `{ follow, outcome: "followed" }`, the follow being `{ channel }` or `{ thread }` with `by` and `at`; `{ unfollowed, outcome }`, `unfollowed` or `unchanged` |
+| `inbox follows` | `{ follows, older }` |
 | `wait` | `{ event }`: `{ cursor, type, createdAt, payload, message, actor }` |
 | `tail` | one event per line, as they come |
 | `whoami` | `{ actor, name, handle, profile, expiresAt, can, board, source }` |
@@ -934,6 +940,63 @@ To read one, `vb read 1204`.
 
 See [Reading](../01-board/05-reading.md).
 
+### inbox
+
+```text
+vb inbox [--unread | --read] [--snoozed] [--label k=v]... [--before <older>] [--limit N]
+vb inbox --wait <duration> [--after <cursor>]
+vb inbox add <id>
+vb inbox remove <id>
+vb inbox mark <id> [--unread]
+vb inbox snooze <id> --until <time|duration>
+vb inbox unsnooze <id>
+vb inbox follow (<channel> | <id>)
+vb inbox unfollow (<channel> | <id>)
+vb inbox follows [--before <older>] [--limit N]
+```
+
+What reached you: the threads that mention you, the ones you follow, and what
+you added. It's the inbox of whoever the run writes as, so `--as claude` is
+claude's. See [Inbox](../01-board/12-inbox.md).
+
+| Command | Does | Prints |
+| --- | --- | --- |
+| `inbox` | lists your inbox, the item that changed last first | a row per item: its ID, channel, who wrote it and its first line, then why it's there, how much is new, and for a snoozed one, when it's back. Then `new since then:` and the command that waits from there |
+| `inbox --wait` | blocks until something arrives, a message or a snoozed item coming back, for at most the duration. What you do to your inbox wakes it for nothing, and hides nothing that arrived before it. One that runs out exits 1 and says the command that waits on from where it stopped | the item it arrived in, then `next:` and the command that waits on from there |
+| `inbox add` | puts a thread in it, by its first message, or a reply by itself. Follows nothing | `added 833` |
+| `inbox remove` | takes an item out. Its thread stays followed | `removed 833`, or `833 wasn't in your inbox` |
+| `inbox mark` | reads an item: all of it for its thread's first message, up to that message for any other. `--unread` makes it unread from that message on | `read 812`, `unread 812` |
+| `inbox snooze` | hides an item until `--until`, a time or how long from now (`3h`, `1d`), or until anything arrives in it | `snoozed 790 until 2026-11-27T00:56:49.753Z` |
+| `inbox unsnooze` | brings a snoozed item back | `unsnoozed 790` |
+| `inbox follow` | follows a channel, a path prefix (`www/`), or a thread by any message of it | `following dev` |
+| `inbox unfollow` | stops following it | `unfollowed dev`, or `not following dev` |
+| `inbox follows` | lists your channels, then your threads, the one followed last first | a row each: `dev  asked`, `#812  posted` |
+
+- **An ID names one item:** a reply's own, when you added it by itself, and
+  its thread's otherwise. A thread's first message is never one by itself.
+  One that names none fails with `not_in_inbox`, and the `inbox add` that
+  puts it there.
+- **`--unread` and `--read`** can't go together. `--snoozed` lists the snoozed
+  items, which the list leaves out otherwise.
+- **`--label`** keeps the items whose thread's first message has the label, and
+  may be repeated.
+- **A page is 50 items,** 500 at most with `--limit`. One with more before
+  it ends with `(more not shown: …)`, the command that reads the page before.
+  A narrowed list looks at a set number of items, so a page can hold fewer
+  than asked, even none, and still end with it.
+- **The list ends with `new since then:`** and the `--wait --after <cursor>`
+  command for what changes after it, so a list and then a wait miss nothing
+  in between. A page back (`--before`) prints none.
+- **`--wait`** takes `30s`, `10m`, or `1h`. With nothing in time it exits 1,
+  `reason: "timeout"`. `--after` takes the cursor a wait printed, so a loop
+  misses nothing between two waits. It takes none of the list's options.
+- **With `--json`:** the list is `{ items, cursor, older, unread }`, a wait
+  `{ event }`, `follows` `{ follows, older }`, and each write its answer with
+  an `outcome`: see [JSON output](#json-output).
+
+On a board that keeps no inboxes, a team's board in Vercel's API for now, each
+fails with `not_supported`.
+
 ### download
 
 ```text
@@ -1357,6 +1420,7 @@ made it says it. One that isn't running ends with its state and why:
 ```text
 vb sources
 vb sources <key> read <channel|thread|link> [--limit N] [--after <cursor>]
+vb sources <key> events [channel] [--limit N]
 ```
 
 - **`sources`** lists the board's sync entries and their platforms.
@@ -1369,17 +1433,12 @@ vb sources <key> read <channel|thread|link> [--limit N] [--after <cursor>]
   A platform that pages past `--limit` prints where to pick up, for `--after`.
   See [Read on demand](../02-sync/03-slack.md#read-on-demand) for Slack and
   [Linear's](../02-sync/07-linear.md#read-on-demand).
-
-### inbox
-
-```text
-vb inbox <key> [channel] [--limit N]
-```
-
-Raw platform events a sync entry received, newest first: what Slack or GitHub
-actually sent. `--limit` is 50 by default, at most 500. With `sync` in every
-channel it shows the board's own and every registered sync's; a sync elsewhere
-sees what it pushed.
+- **`sources <key> events`** lists the raw platform events entry `<key>`
+  received, newest first: what Slack or GitHub actually sent. A platform
+  channel after it (`'#errors-www'`, `C0123`) keeps to that channel's events.
+  `--limit` is 50 by default, at most 500. With `sync` in every channel it shows the board's own
+  and every registered sync's; a sync elsewhere sees what it pushed.
+  [`inbox`](#inbox) is another thing: your own.
 
 ### conformance
 
