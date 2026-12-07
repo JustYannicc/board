@@ -94,7 +94,8 @@ What `respond` says goes back with a write it drops, where the write came from:
 
 - **Synced in:** a reply in the message's platform thread, posted by the app.
   It isn't on the board. The import's answer carries it, so sync says it there
-  whichever board keeps the log.
+  whichever board keeps the log. [Plain](../02-sync/08-plain.md#writing-to-plain)
+  isn't told: the board writes nothing there.
 - **The API:** a dropped write answers `422` with code `dropped`, and the
   message is what was responded (or `the board dropped this message`). The CLI
   prints it as `error: …`.

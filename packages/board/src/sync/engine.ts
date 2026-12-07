@@ -564,7 +564,8 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
         data = fetched
       } catch (error) {
         if (attempt < FILE_ATTEMPTS) throw error
-        console.warn(`[board] couldn't fetch ${file.name ?? 'a file'} from ${platform.platform}:`, describe(error))
+        // Without its name: whoever wrote the message named the file, and logs outlive what a channel shows. The note says it.
+        console.warn(`[board] couldn't fetch a file from ${platform.platform}:`, describe(error))
         notes.push(fileNote(file, `${platform.platform} wouldn't hand it over`))
         continue
       }
@@ -699,7 +700,7 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
     return {
       via: { kind: 'sync', key, platform: platform.platform, channel: event.channel, thread },
       respond: async (text) => {
-        await platform.post(native(thread), 'thread', { markdown: text })
+        await platform.respond(native(thread), text)
       },
     }
   }

@@ -93,6 +93,10 @@
       "types": "./dist/sync-linear.d.mts",
       "default": "./dist/sync-linear.mjs"
     },
+    "./sync-plain": {
+      "types": "./dist/sync-plain.d.mts",
+      "default": "./dist/sync-plain.mjs"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {

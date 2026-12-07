@@ -128,6 +128,15 @@ export abstract class SyncProvider<E extends ProviderEvent = ProviderEvent> {
   abstract resolveTarget(target: string): Promise<ResolvedTarget>
   abstract post(target: string, kind: ResolvedTarget['kind'], body: ProviderPost): Promise<ProviderDelivery>
 
+  /**
+   * Tells whoever wrote in a platform thread what a middleware responded to the write of theirs it
+   * dropped: a reply there, as the board's app. A platform where that isn't the board's to say
+   * overrides it, and says nothing.
+   */
+  async respond(thread: string, text: string): Promise<void> {
+    await this.post(thread, 'thread', { markdown: text })
+  }
+
   async findByEmail(_email: string): Promise<ExternalAuthor | null> { return null }
   mention(_actor: Actor): string | null { return null }
   /**

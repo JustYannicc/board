@@ -1431,8 +1431,9 @@ vb sources <key> events [channel] [--limit N]
   default, at most 200. A board that doesn't run the entry says so:
   `error: this board doesn't run sync entry slack: read it where its sync runs`.
   A platform that pages past `--limit` prints where to pick up, for `--after`.
-  See [Read on demand](../02-sync/03-slack.md#read-on-demand) for Slack and
-  [Linear's](../02-sync/07-linear.md#read-on-demand).
+  See [Read on demand](../02-sync/03-slack.md#read-on-demand) for Slack,
+  [Linear's](../02-sync/07-linear.md#read-on-demand), and
+  [Plain's](../02-sync/08-plain.md#read-on-demand).
 - **`sources <key> events`** lists the raw platform events entry `<key>`
   received, newest first: what Slack or GitHub actually sent. A platform
   channel after it (`'#errors-www'`, `C0123`) keeps to that channel's events.

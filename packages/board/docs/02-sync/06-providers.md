@@ -270,6 +270,7 @@ Each has a default that does nothing, or says the platform can't:
 | `inboxChannel(key, thread)` | The platform channel a thread is in (`desk:support` for `desk:support:t_812`), without calling the platform: `sync.channel` going out, which `channels` routes by |
 | `read(target, { limit })` | A source read on the board that runs the entry: `readSource(key, target)`, `GET /sources/:key/read` |
 | `join(target)` | Adds the app to a channel so `read` can read it: `joinSource(key, target)`, `POST /sources/:key/join` |
+| `respond(thread, text)` | What a [middleware](../01-board/08-middleware.md#telling-the-author) responded to a write from your platform that it dropped. It posts a reply in the thread; override it to say nothing where that isn't the board's to say, as [Plain](./08-plain.md#writing-to-plain) does |
 | `mention(actor)` | A board mention of one of your users in the platform's native form, as sync posts |
 | `mentionById(id)` | The same for a user the board hasn't met, from their ID alone (`desk:user:7`). Return null unless the ID is all a mention needs, and for anything that isn't a user's ID |
 | `findByEmail(email)` | `@[ada@acme.com]` mentions, looked up as sync posts |

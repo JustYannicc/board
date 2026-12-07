@@ -194,7 +194,7 @@ reads it. Fields every event has:
 | `channel`, `thread` | External IDs with the key prefix: `slack:C0123ABC`, `slack:C0123ABC:1727000000.123456`. |
 | `subthread` | The precise sub-thread, when the adapter grouped it: a GitHub review thread. Otherwise `null`. |
 | `kind` | `message`, `edited`, `deleted`, `reaction`, or `lifecycle`. |
-| `type` | The narrower name: `message` (Slack, `chatSdk()`), `comment` (GitHub, Linear), `message.edited`, `message.deleted`, `reaction.added`, `reaction.removed`, or a lifecycle type like `pr.opened`. |
+| `type` | The narrower name: `message` (Slack, `chatSdk()`), `comment` (GitHub, Linear), `message.received`, `message.sent`, or `note` (Plain), `message.edited`, `message.deleted`, `reaction.added`, `reaction.removed`, or a lifecycle type like `pr.opened`. |
 | `raw` | The platform's payload. |
 
 Then, by kind:
@@ -207,15 +207,17 @@ Then, by kind:
 - **`edited`:** `message`, `text`, `author`, `links`.
 - **`deleted`:** `message`.
 - **`reaction`:** `message`, `emoji`, `added`, `author`.
-- **`lifecycle`:** `type`, `title`, `url`, `labels`, `reply`, and `author`. GitHub
-  and Linear send these: see GitHub's [events table](./04-github.md#events) and
-  Linear's [events table](./07-linear.md#events).
+- **`lifecycle`:** `type`, `title`, `url`, `labels`, `reply`, and `author`. GitHub,
+  Linear, and Plain send these: see GitHub's [events table](./04-github.md#events),
+  Linear's [events table](./07-linear.md#events), and Plain's
+  [events table](./08-plain.md#events).
 
 GitHub events also carry `subject: { type: 'pull_request' | 'issue', repo, number }`,
 comments and reactions included. The types are exported: `SlackEvent` from
 `@vercel/board/sync-slack`, `GitHubEvent` and `GitHubPayload` from
-`@vercel/board/sync-github`, `LinearEvent` from `@vercel/board/sync-linear`, and
-`ChatSdkEvent` from `@vercel/board/sync-chat-sdk`.
+`@vercel/board/sync-github`, `LinearEvent` from `@vercel/board/sync-linear`,
+`PlainEvent` from `@vercel/board/sync-plain`, and `ChatSdkEvent` from
+`@vercel/board/sync-chat-sdk`.
 
 ## Permalinks
 

@@ -34,7 +34,8 @@ function reached(start: string): string[] {
 }
 
 describe('the published types', () => {
-  const entries = Object.entries(pkg.exports).filter(([path]) => !/sync-|package\.json/.test(path))
+  // The entries built on Chat SDK reach it by design. Plain's talks to Plain itself, so it's held to this too.
+  const entries = Object.entries(pkg.exports).filter(([path]) => !/sync-(?!plain)|package\.json/.test(path))
 
   it.each(entries)('%s reaches no optional peer', (_path, entry) => {
     const types = typesOf(entry)
