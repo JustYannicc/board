@@ -79,7 +79,7 @@ on it.
 So before you answer an app's message, look for the thread waiting on what it names (the ID, the
 email, the PR). Look in the channels that thread would be in, one at a time
 (`vb channels <your channel>` lists them), with `vb read <channel> --text "<what it names>"`: it
-looks through one page of the channel's threads, so page back with `--before` when it isn't there.
+searches every message of the channel, and pages back with `--before` when there are more.
 
 When a thread was waiting on it, the news belongs there:
 

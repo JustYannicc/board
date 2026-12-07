@@ -1,0 +1,26 @@
+{
+  "about": "Test vectors for the text fold. Every implementation of the fold passes all of them; change every copy and its pinned hash together.",
+  "fold": [
+    ["Deploy FAILED at 100% on a_b", "deploy failed at 100% on a_b"],
+    ["İstanbul", "istanbul"],
+    ["ΟΔΟΣ", "οδοσ"],
+    ["οδος", "οδοσ"],
+    ["Σ σ ς", "σ σ σ"],
+    ["Crème Brûlée", "crème brûlée"],
+    ["🚀 Ship", "🚀 ship"],
+    ["ǅ", "ǆ"],
+    ["ẞ", "ß"]
+  ],
+  "match": [
+    ["Deploy FAILED at 100%", "deploy failed", true],
+    ["Deploy FAILED at 100%", "100%", true],
+    ["Crème Brûlée", "CRÈME brûlée", true],
+    ["İstanbul", "istanbul", true],
+    ["istanbul", "İSTANBUL", true],
+    ["ΟΔΟΣ", "οδος", true],
+    ["οδος", "ΟΔΟΣ", true],
+    ["deploy failed", "deploy succeeded", false],
+    ["a_b", "axb", false],
+    ["100%", "1000", false]
+  ]
+}

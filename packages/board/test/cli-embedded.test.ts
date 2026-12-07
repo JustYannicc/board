@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { build } from 'tsdown'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, type Failure } from '../src/cli/embedded.ts'
+import { createApp, vb, type Failure } from '../src/cli/embedded.ts'
 import { main, type Command } from '../src/cli/main.ts'
 import { local } from '../src/cli/local.ts'
 import { env, url, useBoard } from './cli-harness.ts'
@@ -643,7 +643,7 @@ describe('the embedded CLI', () => {
       const root = (await as('u_val', ['post', 'dev', 'A by val'])).stdout.trim()
       expect((await as('u_jb', ['reply', root, 'on A, by jb'])).code).toBe(0)
       // The board's own words, under what the run was doing: what it doesn't do, and what to do there.
-      const index = "they keep no search index. Read one channel's threads, or one thread, and look through what it answers"
+      const index = "their search finds these only with text of 3 characters or more. Read one channel's threads, or one thread, and look through what it answers"
       for (const [flags, named] of [[['--by', 'me'], 'author'], [['--source', 'slack'], 'source']] as const) {
         const refused = await as('u_val', ['read', 'dev', ...flags])
         expect([refused.code, refused.stdout, refused.stderr], flags[0]).toEqual([
@@ -728,9 +728,9 @@ describe('the embedded CLI', () => {
     }
   })
 
-  it("finds what mentions you on Vercel's board in one page of a channel's threads, says how far it looked, and waits on from there", async () => {
+  it("finds what mentions you on a team's board without search in one page of a channel's threads, says how far it looked, and waits on from there", async () => {
     const home = await isolated()
-    const api = fakeMessageboard({ slug: 'acme', inlineThreadMessages: true, inlineActors: true })
+    const api = fakeMessageboard({ slug: 'acme', search: false, inlineThreadMessages: true, inlineActors: true })
     const val = board({ backend: vercel({ team: 'team_test', api: 'http://localhost', fetch: as(api, 'user:u_val') }) })
     const asked = await val.post('dev', { text: '@julian/claude what is the cache key?' })
     for (let n = 0; n < 3; n++) await val.post('dev', { text: `noise ${n}` })
@@ -751,8 +751,9 @@ describe('the embedded CLI', () => {
       expect(read).toMatchObject({ code: 0, stderr: '' })
       expect(read.stdout).toContain('dev · 0 threads')
       expect(read.stdout).toContain('(looked through 2 threads, at the first and latest message of each: a match under a newer reply is not found)')
-      // No more requests than a plain read and who `me` is.
-      expect(reads().length).toBeLessThanOrEqual(plain + 1)
+      // No more reads than a plain one, who `me` is, and the channel's head the search took first: a process asks the
+      // search once, and its 404 says the team has none.
+      expect(reads().length).toBeLessThanOrEqual(plain + 2)
       const older = /\(older not shown: vercel board (.+)\)/.exec(read.stdout)
       expect(older?.[1]).toMatch(/^read dev --mentions --limit 2 --scope acme --as claude --before \S+$/)
       read = await run(older![1]!.split(' ').filter((word, at, all) => !['--scope', '--as'].includes(word) && !['--scope', '--as'].includes(all[at - 1]!)))
@@ -771,6 +772,368 @@ describe('the embedded CLI', () => {
       process.chdir(cwd)
       await rm(home, { recursive: true, force: true })
     }
+  })
+
+  it("prints the read that goes on from its cursor where a read after a cursor on Vercel's board read part of what came since", async () => {
+    const home = await isolated()
+    const cwd = process.cwd()
+    process.chdir(home)
+    vi.stubEnv('VERCEL_AUTH_TOKEN', 'user:u_jb')
+    const api = fakeMessageboard({ slug: 'acme', boardFeed: true, feedLast: true })
+    const val = board({ backend: vercel({ team: 'team_test', api: 'http://localhost', fetch: as(api, 'user:u_val') }) })
+    await val.post('dev', { text: 'warm up' })
+    const { cursor: start } = await val.threads({ channel: 'dev/', text: 'failed' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    for (let n = 0; n < 600; n += 50) await Promise.all(Array.from({ length: 50 }, (_, i) => val.post('dev/web', { text: n + i === 550 ? 'build failed' : `quiet ${n + i}` })))
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => api.fetch(input, init))
+    const app = createApp({ appName: 'vercel board' })
+    try {
+      const read = await capture(() => app.run(['read', 'dev/', '--text', 'failed', '--after', start, '--scope', 'acme']))
+      expect(read).toMatchObject({ code: 0, stderr: '' })
+      const cursor = / · cursor (\S+)/.exec(read.stdout)![1]!
+      expect(read.stdout).toMatch(/\nmore since then: vercel board read dev\/ --text failed .*--after (\S+)\n$/)
+      expect(/--after (\S+)\n$/.exec(read.stdout)![1]).toBe(cursor)
+    } finally {
+      fetching.mockRestore()
+      process.chdir(cwd)
+      await rm(home, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("asks Vercel's board for the page it shows after a cursor by text, and goes on from the page's cursor", async () => {
+    const home = await isolated()
+    const cwd = process.cwd()
+    process.chdir(home)
+    vi.stubEnv('VERCEL_AUTH_TOKEN', 'user:u_jb')
+    const api = fakeMessageboard({ slug: 'acme', boardFeed: true, feedLast: true })
+    const val = board({ backend: vercel({ team: 'team_test', api: 'http://localhost', fetch: as(api, 'user:u_val') }) })
+    const d = await val.post('dev', { text: 'the cursor' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await val.post('dev', { text: 'build A failed' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await val.post('dev', { text: 'build B failed' })
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => api.fetch(input, init))
+    const app = createApp({ appName: 'vercel board' })
+    try {
+      const first = await capture(() => app.run(['read', 'dev', '--text', 'failed', '--after', d.id, '--limit', '1', '--scope', 'acme']))
+      expect(first).toMatchObject({ code: 0 })
+      expect(first.stdout).toContain('build A failed')
+      expect(first.stdout).not.toContain('build B failed')
+      const cursor = / · cursor (\S+)/.exec(first.stdout)![1]!
+      expect(first.stdout).toMatch(/\nmore since then: vercel board read dev --text failed .*--after (\S+)\n$/)
+      expect(/--after (\S+)\n$/.exec(first.stdout)![1]).toBe(cursor)
+      const second = await capture(() => app.run(['read', 'dev', '--text', 'failed', '--after', cursor, '--limit', '1', '--scope', 'acme']))
+      expect(second.stdout).toContain('build B failed')
+      expect(second.stdout).not.toContain('build A failed')
+    } finally {
+      fetching.mockRestore()
+      process.chdir(cwd)
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it("asks Vercel's board through a handle it's handed for the page it shows after a cursor by text, and goes on from the page's cursor", async () => {
+    const api = fakeMessageboard({ inlineThreadMessages: true, boardFeed: true, feedLast: true })
+    const team = board({ backend: vercel({ team: 'team_test', api: 'https://api.vercel.com', fetch: as(api, 'user:u_val') }) })
+    await team.post('dev', { text: 'warm up' })
+    const { cursor: start } = await team.threads({ channel: 'dev', text: 'failed' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await team.post('dev', { text: 'build A failed' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await team.post('dev', { text: 'build B failed' })
+    const first = await vb(team, ['read', 'dev', '--text', 'failed', '--after', start, '--limit', '1'])
+    expect(first).toMatchObject({ code: 0, stderr: '' })
+    expect(first.stdout).toContain('build A failed')
+    expect(first.stdout).not.toContain('build B failed')
+    const cursor = / · cursor (\S+)/.exec(first.stdout)![1]!
+    expect(/\nmore since then: \S+ read dev --text failed .*--after (\S+)\n$/.exec(first.stdout)?.[1]).toBe(cursor)
+    const second = await vb(team, ['read', 'dev', '--text', 'failed', '--after', cursor, '--limit', '1'])
+    expect(second.stdout).toContain('build B failed')
+    expect(second.stdout).not.toContain('build A failed')
+  })
+
+  it("counts text as Vercel's board does to tell a read after a cursor it searches, and asks for the page it shows", async () => {
+    const home = await isolated()
+    const cwd = process.cwd()
+    process.chdir(home)
+    vi.stubEnv('VERCEL_AUTH_TOKEN', 'user:u_jb')
+    const api = fakeMessageboard({ slug: 'acme', boardFeed: true, feedLast: true })
+    const val = board({ backend: vercel({ team: 'team_test', api: 'http://localhost', fetch: as(api, 'user:u_val') }) })
+    const d = await val.post('dev', { text: 'the cursor' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await val.post('dev', { text: 'build 🚀🚀🚀 A' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await val.post('dev', { text: 'build 🚀🚀🚀 B' })
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => api.fetch(input, init))
+    const app = createApp({ appName: 'vercel board' })
+    try {
+      // Three characters, six UTF-16 units: the search takes it, as it counts characters.
+      const first = await capture(() => app.run(['read', 'dev', '--text', '🚀🚀🚀', '--after', d.id, '--limit', '1', '--scope', 'acme']))
+      expect(first).toMatchObject({ code: 0 })
+      expect(first.stdout).toContain('build 🚀🚀🚀 A')
+      expect(first.stdout).not.toContain('build 🚀🚀🚀 B')
+      const cursor = / · cursor (\S+)/.exec(first.stdout)![1]!
+      expect(/--after (\S+)\n$/.exec(first.stdout)![1]).toBe(cursor)
+      const second = await capture(() => app.run(['read', 'dev', '--text', '🚀🚀🚀', '--after', cursor, '--limit', '1', '--scope', 'acme']))
+      expect(second.stdout).toContain('build 🚀🚀🚀 B')
+    } finally {
+      fetching.mockRestore()
+      process.chdir(cwd)
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it("counts text as Vercel's board does to tell a latest read it searches, which goes on with a wait", async () => {
+    const home = await isolated()
+    const cwd = process.cwd()
+    process.chdir(home)
+    vi.stubEnv('VERCEL_AUTH_TOKEN', 'user:u_jb')
+    const api = fakeMessageboard({ slug: 'acme', inlineThreadMessages: true })
+    const val = board({ backend: vercel({ team: 'team_test', api: 'http://localhost', fetch: as(api, 'user:u_val') }) })
+    await val.post('dev', { text: 'build 🚀🚀🚀 failed' })
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => api.fetch(input, init))
+    const app = createApp({ appName: 'vercel board' })
+    try {
+      // Three characters, six UTF-16 units: the search takes it, as it takes `failed`.
+      for (const text of ['failed', '🚀🚀🚀']) {
+        const read = await capture(() => app.run(['read', 'dev', '--text', text, '--scope', 'acme']))
+        expect(read, text).toMatchObject({ code: 0, stderr: '' })
+        expect(read.stdout).toMatch(/^dev · 1 thread · cursor /)
+        expect(read.stdout).toMatch(/\nnew since then: vercel board wait dev --text \S+ --scope acme --after \S+\n$/)
+      }
+    } finally {
+      fetching.mockRestore()
+      process.chdir(cwd)
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it("counts text as Vercel's board does to tell a latest read it reads from one page, two characters in three UTF-16 units", async () => {
+    const home = await isolated()
+    const cwd = process.cwd()
+    process.chdir(home)
+    vi.stubEnv('VERCEL_AUTH_TOKEN', 'user:u_jb')
+    const api = fakeMessageboard({ slug: 'acme', inlineThreadMessages: true })
+    const val = board({ backend: vercel({ team: 'team_test', api: 'http://localhost', fetch: as(api, 'user:u_val') }) })
+    await val.post('dev', { text: 'build 🚀a ab failed' })
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => api.fetch(input, init))
+    const app = createApp({ appName: 'vercel board' })
+    try {
+      const last = async (text: string) => {
+        const read = await capture(() => app.run(['read', 'dev', '--text', text, '--scope', 'acme']))
+        expect(read, text).toMatchObject({ code: 0, stderr: '' })
+        // The text as written, and the cursor by its form: a time's, which goes on as a read of the page does.
+        return read.stdout.trimEnd().split('\n').at(-1)!.replace(/ --text \S+ /, ' --text <TEXT> ').replace(/ --after (\S+)$/, (_, cursor: string) => ` --after ${cursor.replace(/[a-z0-9]+/g, 'x')}`)
+      }
+      expect(await last('🚀a')).toBe(await last('ab'))
+      expect(api.requests.filter((request) => /^POST .*\/search$/.test(request))).toEqual([])
+    } finally {
+      fetching.mockRestore()
+      process.chdir(cwd)
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it("prints the read that goes on from an empty page that says more after a cursor, under a pattern of a channel with none under it", async () => {
+    const home = await isolated()
+    const cwd = process.cwd()
+    process.chdir(home)
+    vi.stubEnv('VERCEL_AUTH_TOKEN', 'user:u_jb')
+    const api = fakeMessageboard({ slug: 'acme', boardFeed: true, feedLast: true })
+    const val = board({ backend: vercel({ team: 'team_test', api: 'http://localhost', fetch: as(api, 'user:u_val') }) })
+    await val.post('dev', { text: 'warm up' })
+    const { cursor: start } = await val.threads({ channel: 'dev/', text: 'failed' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    // More than a read's 480 events, none of them a match, in dev alone.
+    for (let n = 0; n < 500; n += 50) await Promise.all(Array.from({ length: 50 }, (_, i) => val.post('dev', { text: `quiet ${n + i}` })))
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => api.fetch(input, init))
+    const app = createApp({ appName: 'vercel board' })
+    try {
+      const read = await capture(() => app.run(['read', 'dev/', '--text', 'failed', '--after', start, '--scope', 'acme']))
+      expect(read).toMatchObject({ code: 0, stderr: '' })
+      const cursor = / · cursor (\S+)/.exec(read.stdout)![1]!
+      expect(/\nmore since then: vercel board read dev\/ --text failed .*--after (\S+)\n$/.exec(read.stdout)?.[1]).toBe(cursor)
+      const json = await capture(() => app.run(['read', 'dev/', '--text', 'failed', '--after', start, '--scope', 'acme', '--json']))
+      expect(json).toMatchObject({ code: 0 })
+      expect(JSON.parse(json.stdout)).toMatchObject({ threads: [], more: true, cursor: expect.any(String) })
+      // The read it prints goes on, a page at a time, to the feed's end: an empty page there too.
+      let next = cursor
+      let last = read
+      for (let runs = 0; runs < 5 && /\nmore since then: /.test(last.stdout); runs++) {
+        last = await capture(() => app.run(['read', 'dev/', '--text', 'failed', '--after', next, '--scope', 'acme']))
+        expect(last, `run ${runs}`).toMatchObject({ code: 0, stderr: '' })
+        next = / · cursor (\S+)/.exec(last.stdout)![1]!
+      }
+      expect(last.stdout).not.toMatch(/\nmore since then: /)
+      expect(last.stdout).toMatch(/^dev\/ · 0 threads · cursor /)
+      // And as JSON: each page's cursor goes on, to the feed's end, where the page is empty and says no more.
+      let page = JSON.parse(json.stdout) as { threads: unknown[]; cursor: string; more?: true }
+      for (let runs = 0; runs < 5 && page.more === true; runs++) {
+        const run = await capture(() => app.run(['read', 'dev/', '--text', 'failed', '--after', page.cursor, '--scope', 'acme', '--json']))
+        expect(run, `json run ${runs}`).toMatchObject({ code: 0, stderr: '' })
+        page = JSON.parse(run.stdout)
+      }
+      expect(page).toMatchObject({ threads: [], cursor: expect.any(String) })
+      expect(page.more).toBeUndefined()
+    } finally {
+      fetching.mockRestore()
+      process.chdir(cwd)
+      await rm(home, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("reaches the end of a pattern of a channel with none under it after a cursor by a board's URL typed with trailing slashes", async () => {
+    const home = await isolated()
+    const cwd = process.cwd()
+    process.chdir(home)
+    vi.stubEnv('VERCEL_AUTH_TOKEN', 'user:u_jb')
+    const api = fakeMessageboard({ slug: 'acme', boardFeed: true, feedLast: true })
+    const val = board({ backend: vercel({ team: 'team_test', api: 'http://localhost', fetch: as(api, 'user:u_val') }) })
+    await val.post('dev', { text: 'warm up' })
+    const { cursor: start } = await val.threads({ channel: 'dev/', text: 'failed' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    for (let n = 0; n < 500; n += 50) await Promise.all(Array.from({ length: 50 }, (_, i) => val.post('dev', { text: `quiet ${n + i}` })))
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => api.fetch(input, init))
+    const app = createApp({ appName: 'vercel board' })
+    // The board's URL as typed, which reaches it as it does without the slashes.
+    const read = (after: string, ...more: string[]) => capture(() => app.run(['read', 'dev/', '--text', 'failed', '--after', after, '--url', 'https://api.vercel.com/v1/messageboard/boards/brd_test///', ...more]))
+    try {
+      let next = start
+      let last: Awaited<ReturnType<typeof read>> | undefined
+      for (let runs = 0; runs < 5 && (last === undefined || /\nmore since then: /.test(last.stdout)); runs++) {
+        last = await read(next)
+        expect(last, `run ${runs}`).toMatchObject({ code: 0, stderr: '' })
+        next = / · cursor (\S+)/.exec(last.stdout)![1]!
+      }
+      expect(last!.stdout).not.toMatch(/\nmore since then: /)
+      expect(last!.stdout).toMatch(/^dev\/ · 0 threads · cursor /)
+      let page: { threads: unknown[]; cursor: string; more?: true } = { threads: [], cursor: start, more: true }
+      for (let runs = 0; runs < 5 && page.more === true; runs++) {
+        const run = await read(page.cursor, '--json')
+        expect(run, `json run ${runs}`).toMatchObject({ code: 0, stderr: '' })
+        page = JSON.parse(run.stdout)
+      }
+      expect(page).toMatchObject({ threads: [], cursor: expect.any(String) })
+      expect(page.more).toBeUndefined()
+    } finally {
+      fetching.mockRestore()
+      process.chdir(cwd)
+      await rm(home, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("reads by text on Vercel's board with its search, and where the team has none, in one page of the channel's threads", async () => {
+    const home = await isolated()
+    const cwd = process.cwd()
+    process.chdir(home)
+    vi.stubEnv('VERCEL_AUTH_TOKEN', 'user:u_jb')
+    const app = createApp({ appName: 'vercel board' })
+    try {
+      for (const search of [true, false]) {
+        const api = fakeMessageboard({ slug: 'acme', inlineThreadMessages: true, search })
+        const val = board({ backend: vercel({ team: 'team_test', api: 'http://localhost', fetch: as(api, 'user:u_val') }) })
+        const atRoot = await val.post('dev', { text: 'cache miss in prod' })
+        // Under a newer reply: only a search finds it.
+        const underReply = await val.post('dev', { text: 'checkout is slow' })
+        await val.reply(underReply.id, { text: 'a cache miss here too' })
+        await val.reply(underReply.id, { text: 'fixed' })
+        await val.post('dev', { text: 'unrelated' })
+        const inOps = await val.post('ops', { text: 'cache miss in ops' })
+        const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => api.fetch(input, init))
+        const run = (args: string[]) => capture(() => app.run([...args, '--scope', 'acme']))
+        try {
+          const read = await run(['read', 'dev', '--text', 'Cache Miss'])
+          expect(read, `search ${search}`).toMatchObject({ code: 0, stderr: '' })
+          const shown = [...read.stdout.matchAll(/^#(\S+) /gm)].map((match) => match[1])
+          // What's new since is a wait from the read's cursor, by text, which no read after a cursor takes here.
+          expect(read.stdout).toMatch(/\nnew since then: vercel board wait dev --text 'Cache Miss' --scope acme --after \S+\n$/)
+          if (search) {
+            expect(read.stdout).toMatch(/^dev · 2 threads · cursor /)
+            expect(shown).toEqual([atRoot.id, underReply.id])
+            expect(read.stdout).not.toContain('looked through')
+            // With no channel, the whole board, each thread with its channel.
+            const whole = await run(['read', '--text', 'cache miss'])
+            expect(whole.stdout).toMatch(/^all channels · 3 threads · cursor /)
+            expect([...whole.stdout.matchAll(/^#(\S+) .*?(dev|ops)/gm)].map((match) => [match[1], match[2]])).toEqual([[atRoot.id, 'dev'], [underReply.id, 'dev'], [inOps.id, 'ops']])
+          } else {
+            expect(read.stdout).toMatch(/^dev · 1 thread · cursor /)
+            expect(shown).toEqual([atRoot.id])
+            expect(read.stdout).toContain('(looked through 3 threads, at the first and latest message of each: a match under a newer reply is not found)')
+          }
+        } finally {
+          fetching.mockRestore()
+        }
+      }
+    } finally {
+      process.chdir(cwd)
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it("pages a search on Vercel's board back by the --before each read prints, of the whole board or with a label, a page short of its limit included", async () => {
+    const home = await isolated()
+    const api = fakeMessageboard({ slug: 'acme', inlineThreadMessages: true })
+    const val = board({ backend: vercel({ team: 'team_test', api: 'http://localhost', fetch: as(api, 'user:u_val') }) })
+    const old = await val.post('dev', { text: 'flaky test' })
+    const other = await val.post('ops', { text: 'flaky test' })
+    // The newest thread matches 14 times: it comes once, by its newest.
+    const busy = await val.post('dev', { text: 'flaky test' })
+    for (let n = 0; n < 13; n++) await val.reply(busy.id, { text: `still flaky ${n}` })
+    // A labeled match, then more without the label than a page by it reads past: that page holds nothing, and goes on.
+    const bug = await val.post('dev', { text: 'noisy test' })
+    await val.label(bug.id, { set: { kind: 'bug' } })
+    for (let n = 0; n < 25; n++) await val.post('dev', { text: `noisy test ${n}` })
+    const fetching = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => api.fetch(input, init))
+    const cwd = process.cwd()
+    process.chdir(home)
+    vi.stubEnv('VERCEL_AUTH_TOKEN', 'user:u_jb')
+    const app = createApp({ appName: 'vercel board' })
+    const run = (args: string[]) => capture(() => app.run([...args, '--scope', 'acme']))
+    const shown = (stdout: string) => [...stdout.matchAll(/^#(\S+) /gm)].map((match) => match[1]!)
+    try {
+      for (const [args, first, last] of [
+        [['read', '--text', 'flaky', '--limit', '2'], [other.id, busy.id], old.id],
+        [['read', 'dev', '--text', 'noisy', '--label', 'kind=bug', '--limit', '2'], [], bug.id],
+      ] as const) {
+        let { stdout } = await run([...args])
+        expect(shown(stdout), args.join(' ')).toEqual(first)
+        const seen = shown(stdout)
+        for (let page = 0; page < 5; page++) {
+          const older = /\n\(older not shown: vercel board (.+)\)\n/.exec(stdout)
+          if (!older) break
+          expect(older[1]).toMatch(/ --before \S+$/)
+          ;({ stdout } = await run(older[1]!.split(' ').filter((word, at, all) => word !== '--scope' && all[at - 1] !== '--scope')))
+          seen.unshift(...shown(stdout))
+        }
+        // Down to the oldest match, and the last page says nothing of older ones.
+        expect(seen, args.join(' ')).toContain(last)
+        expect(stdout).not.toContain('older not shown')
+      }
+    } finally {
+      fetching.mockRestore()
+      process.chdir(cwd)
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  it("ends a read by text on a handle of Vercel's board it's handed with the wait that goes on from it", async () => {
+    const api = fakeMessageboard({ inlineThreadMessages: true })
+    // Its discovery names Vercel's API, as a team's board's does.
+    const team = board({ backend: vercel({ team: 'team_test', api: 'https://api.vercel.com', fetch: as(api, 'user:u_val') }) })
+    await team.post('dev', { text: 'cache miss in prod' })
+    const read = await vb(team, ['read', 'dev', '--text', 'cache miss'])
+    expect(read).toMatchObject({ code: 0, stderr: '' })
+    expect(read.stdout).toMatch(/\nnew since then: \S+ wait dev --text 'cache miss' --after \S+\n$/)
+  })
+
+  it("ends a read by text on a handle of Vercel's board that reaches it by a route with the wait that goes on from it", async () => {
+    const api = fakeMessageboard({ inlineThreadMessages: true })
+    // Its discovery names the route, not Vercel's API: the handle's backend is what says it's a team's board.
+    const team = board({ backend: vercel({ team: 'team_test', api: 'https://app.example', fetch: as(api, 'user:u_val') }) })
+    await team.post('dev', { text: 'cache miss in prod' })
+    const read = await vb(team, ['read', 'dev', '--text', 'cache miss'])
+    expect(read).toMatchObject({ code: 0, stderr: '' })
+    expect(read.stdout).toMatch(/\nnew since then: \S+ wait dev --text 'cache miss' --after \S+\n$/)
   })
 
   it("names where another project's import came from by that project, and its own by its key", async () => {
@@ -1373,10 +1736,10 @@ describe('the embedded CLI', () => {
     const home = await isolated()
     const run = async (...args: string[]) => JSON.parse((await capture(() => main([...args, '--json'], { name: 'board', commands: local }))).stderr).next
     try {
-      // A team's board keeps no text index and reads one channel: one channel's page, by text or by mentions.
+      // Search is read by text on every board, a team's included; a team's board reads mentions in one channel's page.
       expect(await run('search', 'ENOTFOUND', '--scope', 'acme')).toMatchObject([{ argv: ['vb', 'read', '<CHANNEL>', '--text', '<PHRASE>'] }, { argv: ['vb', '--help'] }])
       expect(await run('mentions', '--scope', 'acme')).toMatchObject([{ argv: ['vb', 'read', '<CHANNEL>', '--mentions'] }, { argv: ['vb', '--help'] }])
-      // A board at a URL of its own searches by text, and nothing says which board, so it's the one that works everywhere.
+      // And at a URL of its own, or where nothing says which board.
       expect(await run('grep', 'ENOTFOUND', '--url', 'http://localhost:4000')).toMatchObject([{ argv: ['vb', 'read', '<CHANNEL>', '--text', '<PHRASE>'] }, { argv: ['vb', '--help'] }])
       expect(await run('find', 'ENOTFOUND')).toMatchObject([{ argv: ['vb', 'read', '<CHANNEL>', '--text', '<PHRASE>'] }, { argv: ['vb', '--help'] }])
       // A claim is a task's, on every board.
@@ -1411,7 +1774,7 @@ describe('the embedded CLI', () => {
         ['vb', 'channels', '--scope', 'acme'],
         ['vb', 'read', '<CHANNEL>', '--scope', 'acme', '--json'],
       ])
-      expect(await next('read', 'dev/', '--mentions', '--scope', 'acme')).toEqual([
+      expect(await next('read', 'dev/', '--scope', 'acme')).toEqual([
         ['vb', 'channels', 'dev/', '--scope', 'acme'],
         ['vb', 'read', '<CHANNEL>', '--scope', 'acme', '--json'],
       ])

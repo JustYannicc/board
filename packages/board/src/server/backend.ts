@@ -200,6 +200,11 @@ export interface Backend extends ProtocolMethods {
    */
   readonly settlesMentions?: boolean
   /**
+   * Whether a read by text or mention after a cursor answers a part of what came since at a time, saying `more: true`
+   * whenever it stopped short, as vercel()'s does: `vb()` then asks it for the page it shows. False when left out.
+   */
+  readonly readsAfterInParts?: boolean
+  /**
    * Whether board()'s sync runs its entry `key` here: false for one another deployment holds, as vercel()'s
    * deployments of one project hold each of its keys once (production takes one from a preview). Sync takes webhooks,
    * pulls its inbox, starts threads, and delivers only through the keys it holds. Every key, when left out.

@@ -479,12 +479,12 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
       {
         name: 'channel|id|link',
         required: false,
-        description: "a channel (every channel without one, but not on Vercel's board), a message's ID, or a Slack or GitHub link the board synced",
+        description: "a channel (every channel without one, on Vercel's board only with --text), a message's ID, or a Slack or GitHub link the board synced",
       },
     ],
     options: [option('limit', 'threads to list (default: 50, at most 500)'), option('before')],
     filters: true,
-    filtersNote: "Vercel's board reads one channel or thread here, with only --re, --label, and --after, or on a channel --mentions and --text, which look through one page of its threads: it keeps no search index",
+    filtersNote: "Vercel's board reads one channel or thread here, with only --re, --label, and --after. --text of 3 or more characters and --mentions search a channel, a subtree, or every channel, with --by, --source, --re, and up to 5 --labels, and one channel with --after. Shorter --text, and either on a team without search, look through one page of a channel's threads",
     examples: [
       { name: "list a channel's latest threads", value: 'read dev' },
       { name: 'read one thread, every message', value: 'read 812' },

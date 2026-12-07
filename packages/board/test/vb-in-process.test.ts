@@ -30,6 +30,41 @@ async function handle(stall: Stall = { on: false, seen: [] }, served = testBoard
 const failure = (ran: { stderr: string }) => JSON.parse(ran.stderr) as { reason: string }
 
 describe('vb()', () => {
+  it("ends a read by mention on a board of its own mounted at a path like Vercel's API's with the read that goes on from it, and asks nothing more for --json", async () => {
+    const at = 'https://board.example/v1/messageboard/boards/my-board'
+    const served = testBoard({ url: at })
+    const token = await personToken('u_ada', at)
+    const asked: string[] = []
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      request.headers.set('authorization', `Bearer ${token}`)
+      asked.push(new URL(request.url).pathname)
+      return served.fetch(request)
+    }) as typeof globalThis.fetch
+    const team = board({ backend: http(at, { fetch }) }).as(null)
+    await vb(team, ['post', 'dev', 'hello @ada', '--no-sync'])
+    const read = await vb(team, ['read', 'dev', '--mentions'])
+    expect(read.stdout).toMatch(/\nnew since then: \S+ read dev --mentions --after \S+\n$/)
+    asked.length = 0
+    await vb(team, ['read', 'dev', '--mentions', '--json'])
+    expect(asked.filter((path) => path.replace(/\/$/, '') === new URL(at).pathname)).toEqual([])
+  })
+
+  it("tells whether a read by text left threads out by a thread more, on a board that answers no older", async () => {
+    const served = testBoard()
+    const team = await handle(undefined, { fetch: async (request: Request) => {
+      const response = await served.fetch(request)
+      if (!new URL(request.url).pathname.endsWith('/threads')) return response
+      const { older: _older, ...page } = (await response.json()) as Record<string, unknown>
+      return Response.json(page, { status: response.status })
+    } } as ReturnType<typeof testBoard>)
+    for (const channel of ['dev', 'dev/web']) await vb(team, ['post', channel, 'a needle here', '--no-sync'])
+    // Exactly as many as asked for: nothing left out.
+    expect((await vb(team, ['read', '--text', 'needle', '--limit', '2'])).stdout).not.toContain('not shown')
+    await vb(team, ['post', 'dev/api', 'one more needle', '--no-sync'])
+    expect((await vb(team, ['read', 'dev/', '--text', 'needle', '--limit', '2'])).stdout).toMatch(/\n\(older not shown: \S+ read dev\/ --text needle --limit 4\)\n/)
+  })
+
   it('posts, replies, and reads a thread as the CLI prints it', async () => {
     const team = await handle()
     const posted = await vb(team, ['post', 'dev', 'the build is red', '--no-sync'])
@@ -417,5 +452,31 @@ describe('vb()', () => {
 
     // A token any backend takes: 32 bytes in base64url.
     expect(failure(await vb(first, ['tasks', 'claim', ready, '--json'], { claimToken: 'run-7f3a9c' }))).toMatchObject({ reason: 'invalid_arguments' })
+  })
+
+  it('adds no request to a read by text or mention after a cursor on a board of its own, and asks for a thread more than it shows', async () => {
+    const at = 'https://board.example/api/board'
+    const served = testBoard({ url: at })
+    const token = await personToken('u_ada', at)
+    const asked: string[] = []
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      request.headers.set('authorization', `Bearer ${token}`)
+      const url = new URL(request.url)
+      asked.push(`${request.method} ${url.pathname}${url.pathname.endsWith('/threads') ? `?limit=${url.searchParams.get('limit')}` : ''}`)
+      return served.fetch(request)
+    }) as typeof globalThis.fetch
+    const team = board({ backend: http(at, { fetch }) }).as(null)
+    const start = (await vb(team, ['post', 'dev', 'the start', '--no-sync'])).stdout.trim()
+    for (const text of ['a needle for @ada', 'another needle for @ada']) await vb(team, ['post', 'dev', text, '--no-sync'])
+    const root = new URL(at).pathname
+    for (const filter of [['--text', 'needle'], ['--mentions', 'ada']]) {
+      asked.length = 0
+      const read = await vb(team, ['read', 'dev', ...filter, '--after', start, '--limit', '1'])
+      expect(read.code, filter.join(' ')).toBe(0)
+      // No discovery: what it asks is the read it asked before.
+      expect(asked.filter((line) => line.replace(/\/$/, '') === `GET ${root}`), filter.join(' ')).toEqual([])
+      expect(asked.filter((line) => line.includes('/threads')), filter.join(' ')).toEqual([`GET ${root}/threads?limit=2`])
+    }
   })
 })

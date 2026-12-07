@@ -923,18 +923,19 @@ describe('the conformance kit', () => {
     // A board with no index for either, as one on Vercel's API: its thread list says so.
     const unindexed: Fetch = async (request) => {
       const url = new URL(request.url)
-      if (!url.pathname.endsWith('/threads') || !(url.searchParams.has('text') || url.searchParams.get('channel')?.endsWith('/'))) return board.fetch(request)
+      if (!url.pathname.endsWith('/threads') || !(url.searchParams.has('text') || url.searchParams.has('mentions') || url.searchParams.get('channel')?.endsWith('/'))) return board.fetch(request)
       asked.push(url.search)
       return Response.json({ error: { code: 'not_supported', message: "this board doesn't find threads that way" } }, { status: 501 })
     }
     const report = await conformance(await clientOf(unindexed))
     expect(report.ok).toBe(true)
     const search = report.checks.filter((check) => check.group === 'search')
-    expect(search.map((check) => [check.status, check.detail])).toEqual([
-      ['skipped', "not kept here: this board doesn't find threads that way"],
-      ['skipped', "not kept here: this board doesn't find threads that way"],
-    ])
+    expect(search.map((check) => [check.status, check.detail])).toEqual(Array(11).fill(['skipped', "not kept here: this board doesn't find threads that way"]))
     expect(asked.length).toBeGreaterThan(0)
+    // A read by mention it answers 501 too: the core checks of a mention are a wait's, which it keeps.
+    const status = (name: string) => report.checks.find((check) => check.name === name)?.status
+    expect(status('finds a mention of an agent the board does not know under your actor ID by your handle, in a wait')).toBe('passed')
+    expect(status('finds your handle left as typed by your actor ID, in a wait')).toBe('passed')
   })
 
   it('fails a board whose reads ignore text', async () => {
@@ -948,6 +949,99 @@ describe('the conformance kit', () => {
         status: 'failed',
         detail: expect.stringContaining('the threads "DEPLOY failed" finds: expected'),
       },
+      {
+        group: 'search',
+        name: 'finds threads by text with who wrote it, where it came from, and several labels, on the message that holds it',
+        status: 'failed',
+        detail: expect.stringMatching(/^the threads pqa\w+ by the root's author finds, who didn't write it: expected/),
+      },
+      {
+        group: 'search',
+        name: 'finds threads by text in one thread, and under a pattern',
+        status: 'failed',
+        detail: expect.stringMatching(/^the threads pqt\w+ finds under conformance\/: expected/),
+      },
+      {
+        group: 'search',
+        name: 'lists each thread once across the pages of a read by text, by its newest match',
+        status: 'failed',
+        detail: expect.stringContaining('should end within 10 pages'),
+      },
+      {
+        group: 'search',
+        name: 'finds threads by a mention in any message of theirs, a name covering what is under it, with and without text',
+        status: 'failed',
+        detail: expect.stringMatching(/^the threads that mention pqm\w+ and say pqk\w+ in the same message: expected/),
+      },
+      {
+        group: 'search',
+        name: 'finds threads by text active after a message, oldest first, by any message of theirs',
+        status: 'failed',
+        detail: expect.stringMatching(/^the threads pqf\w+ finds active after \d+: expected/),
+      },
+      {
+        group: 'search',
+        name: 'finds threads by text active after a message under a pattern and in every channel, oldest first, and reads on from the cursor',
+        status: 'failed',
+        detail: expect.stringMatching(/^the threads pqw\w+ /),
+      },
+      {
+        group: 'search',
+        name: 'finds threads by text in the one reply --re names, and by text of any length in one thread',
+        status: 'failed',
+        detail: expect.stringMatching(/^the threads pqr\w+ finds in \d+, which doesn't say it: expected/),
+      },
+    ])
+  })
+
+  it('fails a board whose reads after a cursor drop their pattern, and one whose events drop a mention', async () => {
+    const board = testBoard({ scheduler: fakeQueue().scheduler })
+    const status = (report: Awaited<ReturnType<typeof conformance>>, name: string) => report.checks.find((check) => check.name === name)?.status
+    const unpatterned = broken(board.fetch, { request: (url) => void (url.pathname.endsWith('/threads') && url.searchParams.has('after') && url.searchParams.get('channel')?.endsWith('/') && url.searchParams.delete('channel')) })
+    expect(status(await conformance(await clientOf(unpatterned)), 'finds threads by text active after a message under a pattern and in every channel, oldest first, and reads on from the cursor')).toBe('failed')
+    // A board that reads under the pattern as if from no start, on the check's first read after its message alone.
+    let ignored = false
+    const unstarted = broken(board.fetch, {
+      request: (url) => {
+        if (ignored || !url.pathname.endsWith('/threads') || !url.searchParams.has('after') || !url.searchParams.get('channel')?.endsWith('/') || !url.searchParams.get('text')?.startsWith('pqw')) return
+        ignored = true
+        url.searchParams.delete('after')
+      },
+    })
+    expect(status(await conformance(await clientOf(unstarted)), 'finds threads by text active after a message under a pattern and in every channel, oldest first, and reads on from the cursor')).toBe('failed')
+    expect(ignored).toBe(true)
+    const unmentioned = broken(board.fetch, { request: (url) => void (url.pathname.endsWith('/events') && url.searchParams.delete('mentions')) })
+    const report = await conformance(await clientOf(unmentioned))
+    expect(status(report, 'finds a mention of an agent the board does not know under your actor ID by your handle, in a wait')).toBe('failed')
+    expect(status(report, 'finds your handle left as typed by your actor ID, in a wait')).toBe('failed')
+  })
+
+  it('fails a board whose read by text ignores the mention it also names', async () => {
+    const board = testBoard({ scheduler: fakeQueue().scheduler })
+    const textOnly = broken(board.fetch, { request: (url) => void (url.pathname.endsWith('/threads') && url.searchParams.has('text') && url.searchParams.delete('mentions')) })
+    const report = await conformance(await clientOf(textOnly))
+    expect(report.checks.filter((check) => check.status === 'failed').map((check) => [check.name, check.detail])).toEqual([
+      ['finds threads by a mention in any message of theirs, a name covering what is under it, with and without text', expect.stringMatching(/^the threads that mention pqm\w+ and say pqk\w+ in the same message: expected/)],
+    ])
+  })
+
+  it('fails a board whose search under a pattern reads every channel', async () => {
+    const board = testBoard({ scheduler: fakeQueue().scheduler })
+    const everywhere = broken(board.fetch, { request: (url) => void (url.pathname.endsWith('/threads') && url.searchParams.has('text') && url.searchParams.get('channel')?.endsWith('/') && url.searchParams.delete('channel')) })
+    const report = await conformance(await clientOf(everywhere))
+    expect(report.checks.filter((check) => check.status === 'failed').map((check) => [check.name, check.detail])).toEqual([
+      ['finds threads by text in one thread, and under a pattern', expect.stringMatching(/^the threads pqt\w+ finds under conformance\/tasks\/: expected/)],
+      ['finds threads by text active after a message under a pattern and in every channel, oldest first, and reads on from the cursor', expect.stringMatching(/^the threads pqw\w+ finds under conformance\/tasks\/ active after \w+: expected/)],
+    ])
+  })
+
+  it('fails a board whose read by text answers every thread on one page, whatever its limit', async () => {
+    const board = testBoard({ scheduler: fakeQueue().scheduler })
+    const unlimited = broken(board.fetch, { request: (url) => void (url.pathname.endsWith('/threads') && url.searchParams.has('text') && url.searchParams.delete('limit')) })
+    const report = await conformance(await clientOf(unlimited))
+    expect(report.checks.filter((check) => check.status === 'failed').map((check) => [check.name, check.detail])).toEqual([
+      ['lists each thread once across the pages of a read by text, by its newest match', expect.stringMatching(/should hold 1 thread at most, got 3$/)],
+      ['finds threads by text active after a message, oldest first, by any message of theirs', expect.stringMatching(/^the first thread pqf\w+ finds active after \d+: expected/)],
     ])
   })
 

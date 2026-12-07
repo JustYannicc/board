@@ -218,6 +218,15 @@ export function stoppedBy(board: Board, signal: AbortSignal): Board | null {
   return typeof own === 'function' ? own(signal) : null
 }
 
+/** Whether a handle's backend reads after a cursor a part at a time, on every handle board() makes. Global, so another copy of board finds it. */
+const IN_PARTS = Symbol.for('@vercel/board/reads-after-in-parts')
+
+/** Whether `board`'s backend reads after a cursor a part at a time (`Backend.readsAfterInParts`): undefined for a handle board() didn't make. */
+export function readsAfterInParts(board: Board): boolean | undefined {
+  const own = (board as { [IN_PARTS]?: boolean })[IN_PARTS]
+  return typeof own === 'boolean' ? own : undefined
+}
+
 /** `response`, with a body that errors with `signal`'s reason once it fires: a download whose body stalls ends too. */
 function bounded(response: Response, signal: AbortSignal): Response {
   // An error's body is read at once, and the response is how the client knows a handle's own errors.
@@ -396,6 +405,7 @@ export function createBoard(options: BoardOptions, runtime: Runtime): Board {
     const made = { ...client, fetch: serve, as: asFrom(caller, stop), sandboxPolicy: (options?: SandboxPolicyOptions) => sandboxPolicy(caller, options) } as Board
     if (url) Object.defineProperty(made, 'url', { get: url, enumerable: true })
     Object.defineProperty(made, STOPPED_BY, { value: (signal: AbortSignal) => handleOf(caller, trigger, signal, writes) })
+    Object.defineProperty(made, IN_PARTS, { value: backend.readsAfterInParts === true })
     return made
   }
 

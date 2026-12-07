@@ -12,8 +12,8 @@ import { boardUrl, connect, environmentProfile, handFetch, handLogin, handToken,
 import { http } from '../backend-http/index.ts'
 import { credentialed, credentialSource, handProgram, handTeam, vercel } from '../backend-vercel/index.ts'
 import { board as boardAt, type Board } from '../server/index.ts'
-import { isBoardName } from '../server/board.ts'
-import { apiThreadRoot, isApiMessageId } from '../server/backend-vercel.ts'
+import { isBoardName, readsAfterInParts } from '../server/board.ts'
+import { apiThreadRoot, isApiMessageId, searchesFor } from '../server/backend-vercel.ts'
 import { normalizeEmoji } from '../contract/emoji.ts'
 import { typeOf } from '../contract/files.ts'
 import { ATTACHMENTS_PER_MESSAGE_MAX, DIRECT_UPLOAD_BYTES_MAX, MESSAGE_TEXT_MAX, type Attachment, AttachmentId } from '../contract/schemas.ts'
@@ -1223,7 +1223,7 @@ const refusedRecoveries = (): Recovery[] => [
   { instruction: "Or ask someone who manages the board's grants to give you access" },
 ]
 
-/** The filters a board answers 501 to on a read when it keeps no index of them, as Vercel's does. */
+/** The filters a board answers 501 to on a read when it keeps no index of them, as Vercel's does: --text there in some reads. */
 const UNINDEXED = ['--by', '--mentions', '--source', '--text']
 
 /**
@@ -1280,6 +1280,20 @@ function vercelBoard(url: string): { board: string; team?: string } | null {
   if (parsed.origin !== 'https://api.vercel.com' || !found) return null
   const team = parsed.searchParams.get('teamId')
   return { board: decodeURIComponent(found[1]!), ...(team ? { team } : {}) }
+}
+
+/**
+ * Whether the board this run reads is a team's, on Vercel's API. A handle board() made says so by its backend, wherever
+ * its requests go, a route to the API included; another handle by the URL its discovery answers. A board that doesn't
+ * answer is none.
+ */
+async function teamBoard(): Promise<boolean> {
+  const known = onTeamBoard()
+  if (known !== undefined) return known
+  const vercels = io.board ? readsAfterInParts(io.board) : undefined
+  if (vercels !== undefined) return vercels
+  const discovery = await client().discovery().catch(() => null)
+  return discovery !== null && vercelBoard(discovery.url) !== null
 }
 
 /**
@@ -1692,8 +1706,20 @@ async function run(command: string | undefined, args: string[]): Promise<number>
       if (flags.before !== undefined && flags.after !== undefined) throw usage("Can't use --before with --after. One pages back, the other reads forward.")
       // A read of one channel's threads as they are is the one a board pages back, by the `older` its page answers:
       // it's asked for the page as shown, so that `older` goes on from the last thread listed.
-      // So is one by mentions or text, which a board with no search index answers from that page.
-      const paged = target !== undefined && !target.endsWith('/') && Object.keys(filters()).every((key) => key === 'mentions' || key === 'text')
+      // So is one by mentions or text, which Vercel's board answers without its search from that page, and there one
+      // its search answers: text of 3 or more characters as it counts them, or mentions, before a cursor. A page of
+      // that can be short of its limit, or empty, with more after it.
+      const keys = Object.keys(filters())
+      const content = searchesFor(filters())
+      // The page as answered (--json) doesn't depend on it, so it isn't asked then.
+      const searched = !flags.json && content && !keys.includes('after') && (await teamBoard())
+      // After a cursor, Vercel's board reads its feed a part at a time and says itself when there's more, a full page
+      // included: it's asked for the page as shown, and that page's cursor goes on. Which board it is is known with no
+      // request, by the backend of the handle this read holds.
+      const inParts = keys.includes('after') && !keys.includes('re') && content && readsAfterInParts(board) === true
+      // As printed for a person: --json is the page as the board answered it.
+      const forward = !flags.json && inParts
+      const paged = searched || forward || (target !== undefined && !target.endsWith('/') && keys.every((key) => key === 'mentions' || key === 'text'))
       // Otherwise one thread more than asked for, where a read lists that many, tells whether the page is all of
       // them. Not for --json, which is the board's page as it answered.
       const peek = !paged && !flags.json && flags.before === undefined && Number.isInteger(limit) && limit >= 1 && limit < THREADS_LIMIT_MAX
@@ -1709,15 +1735,18 @@ async function run(command: string | undefined, args: string[]): Promise<number>
       // as shown says itself whether there are more, by its `older`. One asked for a thread more doesn't: its `older`
       // is past the thread it left out.
       const older = !peek && typeof listed.older === 'string' ? listed.older : undefined
-      const more = peek ? listed.threads.length > limit : listed.older === null ? false : older !== undefined || listed.threads.length === limit
+      const more = peek ? listed.threads.length > limit : forward ? false : listed.older === null ? false : older !== undefined || listed.threads.length === limit
       const page = listed.threads.length > limit ? { ...listed, threads: flags.after !== undefined ? listed.threads.slice(0, limit) : listed.threads.slice(-limit) } : listed
       // A board that looked through threads to find none says by that the channel has some.
       const scanned = typeof listed.scanned === 'number' ? listed.scanned : undefined
-      // Nothing in a channel that doesn't exist is a typo, not an empty channel.
-      if (!page.threads.length && target && !scanned) {
+      // Nothing in a channel that doesn't exist is a typo, not an empty channel. A page that says there's more after a
+      // cursor read only part of what came since: it's no typo.
+      if (!page.threads.length && target && !scanned && listed.more !== true) {
         // Every channel, a page at a time: a name close to the one typed could be any of them.
         const channels = (await everyChannel(board)).map((c) => c.path)
-        if (!channels.some((path) => path === target || path.startsWith(target.replace(/\/?$/, '/')))) {
+        // Vercel's board reads a pattern after a cursor with the channel it's under: that channel is the pattern's too.
+        const base = inParts && target.endsWith('/') ? target.slice(0, -1) : undefined
+        if (!channels.some((path) => path === target || path === base || path.startsWith(target.replace(/\/?$/, '/')))) {
           const partial = partialApiId(target)
           const guess = partial ? partial.root : closestChannel(target, channels)
           throw new Failed({
@@ -1757,6 +1786,11 @@ async function run(command: string | undefined, args: string[]): Promise<number>
       // doesn't show (`last` is its latest reply, whoever wrote it), so nothing on the page says where
       // it stopped: a bigger page after the same cursor is what's sure to miss none.
       const latest = page.threads.at(-1)
+      // A board that read only part of what came since says so: what goes on is this page's cursor, read again now.
+      if (listed.more === true && flags.after !== undefined) {
+        out(`\nmore since then: ${commandLine(rerunWithout(['--after'], '--after', String(page.cursor)))}`)
+        return 0
+      }
       if (more && flags.after !== undefined && latest) {
         const byMessage = ['re', 'by', 'mentions', 'from', 'text'].some((key) => key in query)
         if (!byMessage) out(`\nmore since then: ${commandLine(rerunWithout(['--after'], '--after', (latest.last ?? latest.message).id))}`)
@@ -1774,9 +1808,9 @@ async function run(command: string | undefined, args: string[]): Promise<number>
         )
       // A page back from one isn't where the board is now: only a read of the latest says what's new since.
       if (flags.before !== undefined) return 0
-      // Such a board reads no further by its cursor: a wait with the same filters from it sees what comes next, and
-      // misses nothing posted since this read.
-      if (scanned !== undefined) {
+      // Such a board reads no further by its cursor, nor does Vercel's by text, which it searches: a wait with the same
+      // filters from it sees what comes next, and misses nothing posted since this read.
+      if (scanned !== undefined || searched) {
         const argv = rerunWithout(['--after', '--limit', '-n'], '--after', String(page.cursor))
         argv[argv.indexOf('read', cli().length)] = 'wait'
         out(`\nnew since then: ${commandLine(argv)}`)
@@ -3277,12 +3311,8 @@ function stateCommand(): Recovery[] {
 
 type OtherName = { instruction: string; argv: string[]; teams?: { instruction: string; argv: string[] } }
 
-/** Search: a filter on read. Vercel's board keeps no index of text, so there it looks through a page of a channel's threads. */
-const SEARCH: OtherName = {
-  instruction: 'Search is a filter on read',
-  argv: ['read', '<CHANNEL>', '--text', '<PHRASE>'],
-  teams: { instruction: "Search a channel's latest threads, a page at a time, since this board keeps no text search", argv: ['read', '<CHANNEL>', '--text', '<PHRASE>'] },
-}
+/** Search: a filter on read, on every board. */
+const SEARCH: OtherName = { instruction: 'Search is a filter on read', argv: ['read', '<CHANNEL>', '--text', '<PHRASE>'] }
 
 /**
  * Words for a command this CLI names otherwise, and the command they mean: on a team's board in

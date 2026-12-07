@@ -347,23 +347,45 @@ Threads come by latest activity (the latest reply, or the root when it has
 none), newest last. On `local()`, filters read tables the board keeps from its
 log, where labels and mentions are an index lookup.
 
-Vercel's board keeps no search index, and lists threads one channel at a time.
-There, `by` and `from` are 501 `not_supported`, and so is
-a read with no `channel`, or with a pattern, unless `re` names one thread. It
-refuses them before it reads anything, and its message says what to do
-instead. `label`, `after`, `before`, and `re` work as on any board, in one
-channel. `mentions` and `text` look through the one page of the channel's
-threads a read without them lists, `limit` of them before `before`, and keep
-those whose first or newest message matches; the page says how many it looked
-through as `scanned`, and its `older` pages back the same way. With `re`,
-`label`, or `after` they are 501 `not_supported`.
+Vercel's board searches messages by text and mention, and lists threads one
+channel at a time. There, `by` and `from` are 501 `not_supported`, and so is a
+read with no `channel`, or with a pattern, unless `re` names one thread or
+`text` or `mentions` searches. It refuses them before it reads anything, and
+its message says what to do instead. `label`, `after`, `before`, and `re` work
+as on any board, in one channel. `text` of 3 or more characters, and
+`mentions`, are the API's search, with `by`, `from`, `re` (a root's ID), and up
+to 5 `label`s, each on the message that holds the text or the mention: any
+message of the channel, a pattern, or with no `channel` of every channel the
+caller reads, each thread once by its newest match, unless one of its messages
+changes while you page or the API's index is more than 30 seconds behind, and
+its `older` goes on with the search. A label matches a reply by its root's
+while the root isn't deleted. A page can hold fewer than `limit` threads, or
+none, with an `older` all the same. With `after`, in a channel, a pattern or
+every channel, it reads its feed on from the cursor, 480 events a read at most,
+and asks its search which of the threads posted in since match, oldest latest
+activity first. A page after a cursor says `more: true` whenever its read
+stopped before the feed's end, a full page included: read again from its
+`cursor`. A thread can come again on a later page that sees a later post of it.
+After a message ID or a time, `after` reads one channel's thread list (1,000
+threads at most), or a pattern's or every channel's newest 100 events, from the
+message's own post where they hold it: a time, or a message that is not among
+the newest 100 events of the feed, older than all of them is 501
+`not_supported`. `re` naming a reply matches that reply alone, and `re` with what
+the search doesn't take reads the thread whole. Shorter `text`, and `text` or
+`mentions` where the team's API has no search, look through the one page of
+the channel's threads a read without them lists, `limit` of them before
+`before`, and keep those whose first or newest message matches; the page says
+how many it looked through as `scanned`, and its `older` pages back the same
+way. With `after` or a label they are 501 `not_supported`.
 
 A page read without `after` has `older`: the `before` for the next older page,
 or `null` when no thread is older. Pass it as it came; it isn't a message ID.
 Read pages with it until it's `null` and every thread comes once, unless one
 moves while you read. A board from before `older` leaves it out and ignores
 `before`. Vercel's board pages one channel's threads with no other filters
-this way, and answers 400 to `before` on any other read.
+this way, and a search by text, and answers 400 to `before` on any other read:
+a search's is `invalid_cursor` anywhere but the same search, in a channel the
+caller can't read too.
 
 ```bash
 curl "$BOARD_URL/threads?channel=errors-www&limit=25" -H "authorization: Bearer $BOARD_TOKEN"
@@ -830,7 +852,7 @@ with no `type` that says it.
 | `mentions` | messages whose text mentions a handle or actor ID, outside code: `@ada` or `@[slack:user:U0456]`. `me` is the caller's handle and ID; an email matches `@[ada@vercel.com]` as written. For a caller that reads every channel, a handle or ID covers that actor's handle and ID, and a person's covers their agents' (`@julian/claude`); anyone else's matches as written, with the agents under it |
 | `label` | `key` (has it), `key=value`, or `key=a\|b` (either). Repeat for AND. Matches the message or its thread's root |
 | `from` | a sync key (`slack`), or `board` for messages written on the board. On Vercel's board, another project's key is `<project>/<key>` (`www/slack`), by its name or its ID |
-| `text` | a case-insensitive substring, 1 to 200 characters |
+| `text` | a case-insensitive substring, 1 to 200 characters. On Vercel's board, 3 or more characters are its search |
 
 ## Event feed
 

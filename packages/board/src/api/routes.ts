@@ -1259,10 +1259,16 @@ export type ThreadsPage = {
    */
   older?: string | null
   /**
-   * Set by a board that keeps no search index (Vercel's) on a read by `mentions` or `text`: how many threads of the
+   * Set by a board that looks through a page where it can't search (Vercel's, for `mentions`, and for `text` its API's
+   * search doesn't take) on a read by either: how many threads of the
    * channel's page it looked through, matching each one's first and newest message. Its `older` pages back the same way.
    */
   scanned?: number
+  /**
+   * Set by a board that answers a read after a cursor from a bounded read of its feed (Vercel's), whenever that read
+   * stopped before the feed's end, a full page included: more may have come since, and a read after `cursor` goes on from where this one got to.
+   */
+  more?: true
 }
 /** Tasks, oldest first, each as its thread's summary: `message.task` is the task. `cursor` reads the next page, as `after`. */
 export type TasksPage = { tasks: ThreadSummaryView[]; cursor: string }

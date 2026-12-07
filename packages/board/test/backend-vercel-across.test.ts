@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { board } from '../src/server/index.ts'
 import { vercel } from '../src/backend-vercel/index.default.ts'
+import { conformance } from '../src/conformance/index.ts'
 import { as, fakeMessageboard } from './messageboard.ts'
 
 const API = 'http://localhost'
@@ -43,6 +44,27 @@ async function waited<T>(poll: Promise<T>, then: () => Promise<unknown>): Promis
 }
 
 describe("vercel(): following several channels on an API that reads the board's feed in one", () => {
+  it("passes the kit's check of text after a message under a pattern on an API that reads the board's feed", async () => {
+    const api = fakeMessageboard({ boardFeed: true, feedLast: true })
+    // Headers in init, where as() reads them, as `vb conformance` sends them.
+    const handle = (headers: Record<string, string> = {}) =>
+      board({
+        backend: vercel({
+          team: 'team_test',
+          api: 'http://localhost',
+          fetch: (input, init = {}) => {
+            const sent = new Headers(init.headers)
+            for (const [name, value] of Object.entries(headers)) sent.set(name, value)
+            return as(api, 'user:u_jb')(input, { ...init, headers: sent })
+          },
+          files: api.files,
+        }),
+      })
+    const report = await conformance(handle(), { withHeaders: handle })
+    const check = report.checks.find((found) => found.name === 'finds threads by text active after a message under a pattern and in every channel, oldest first, and reads on from the cursor')
+    expect(check).toMatchObject({ status: 'passed' })
+  }, 60_000)
+
   it('follows the whole board with the same few requests however many channels it has', async () => {
     const texts: string[] = []
     const reads: number[] = []

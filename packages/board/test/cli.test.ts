@@ -393,6 +393,13 @@ describe('cli', () => {
     expect(await vb(['label', id, 'verdict=Looks good: ship it, 2 nits (see #4)'])).toMatchObject({ code: 0, stderr: '' })
   })
 
+  it('says a read by text of more than one channel left threads out by a bigger page, and a page of all of them says nothing', async () => {
+    for (const channel of ['textpaged', 'textpaged/a', 'textpaged/b']) await vb(['post', channel, 'a needle here'])
+    const wide = await vb(['read', 'textpaged/', '--text', 'needle', '--limit', '2'])
+    expect(wide.stdout).toContain('\n(older not shown: vb read textpaged/ --text needle --limit 4)\n')
+    expect((await vb(['read', 'textpaged/', '--text', 'needle', '--limit', '3'])).stdout).not.toContain('not shown')
+  })
+
   it('says when a read of a channel left threads out, and reads on to them without skipping any', async () => {
     // Where the board is before any of them: a board-wide read's cursor.
     await vb(['post', 'paged-before', 'not in paged'])
