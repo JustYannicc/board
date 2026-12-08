@@ -97,6 +97,10 @@
       "types": "./dist/sync-plain.d.mts",
       "default": "./dist/sync-plain.mjs"
     },
+    "./sync-connect": {
+      "types": "./dist/sync-connect.d.mts",
+      "default": "./dist/sync-connect.mjs"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {

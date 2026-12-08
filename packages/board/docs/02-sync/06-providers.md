@@ -263,7 +263,7 @@ Each has a default that does nothing, or says the platform can't:
 | `edit(thread, message, body)`, `delete(thread, message)`, `react(thread, message, emoji, added)` | Changes to messages already delivered |
 | `startTyping(thread, latest, status?)` | `typing(id, status)` on the board that runs the entry |
 | `uploadFiles(thread, files)`, `deleteFiles(ids)`, `refusesFiles(error)` | Files out. `refusesFiles` tells a permanent refusal (notes instead) from a failure worth retrying |
-| `fetchFile(file)` | Files in |
+| `fetchFile(file, raw)` | Files in. `raw` is the event that named the file, as the inbox kept it, for a platform whose event is the file |
 | `fetchRoot(thread)` | Recovering a root when a reply arrives in a thread the board hasn't seen |
 | `fetchLink(link, linker)` | Reading a linked message the platform didn't describe. `linker` is the message that links it, where the platform may have described it since |
 | `permalink(event)` | A sync function's `permalink()`: the platform's own link to the event's message |

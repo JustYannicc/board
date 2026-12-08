@@ -81,6 +81,27 @@ export const deploymentToken = (
     options.audience,
   )
 
+/**
+ * A trigger as Vercel Connect forwards one: its destination project's token, which names the
+ * connector the event came through. Like any of the platform's own tokens, it's made out to the
+ * team and to no board.
+ */
+export const triggerToken = (connector = 'jira/acme', claims: Record<string, unknown> = {}) =>
+  sign(
+    {
+      sub: 'owner:test:project:board:environment:production',
+      owner: 'test',
+      owner_id: TEAM_ID,
+      project: 'board',
+      project_id: PROJECT_ID,
+      environment: 'production',
+      trigger: { id: 'scl_test', uid: connector, type: 'jira-oauth', service: connector.split('/')[0] },
+      ...claims,
+    },
+    VERCEL_ISS,
+    'https://vercel.com/test',
+  )
+
 /** A GitHub Actions run. */
 export const workflowToken = (claims: Record<string, unknown> = {}, audience?: string) =>
   sign(

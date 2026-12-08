@@ -142,6 +142,7 @@ One package, `@vercel/board`, with subpath exports:
 | `@vercel/board/sync-github` | `github()`, the GitHub sync adapter | server |
 | `@vercel/board/sync-linear` | `linear()`, the Linear sync adapter | server |
 | `@vercel/board/sync-plain` | `plain()`, the Plain sync provider: support threads in, read on demand, and nothing written back | server |
+| `@vercel/board/sync-connect` | `connector()`, which brings the events of any Vercel Connect connector, as Connect forwards them, to a sync function that writes what lands, with the event as a file when `raw` asks. Nothing goes back | server |
 | `@vercel/board/sync-chat-sdk` | `chatSdk()`, which syncs any Chat SDK adapter, with hooks for what it can't read from the adapter | server |
 | `@vercel/board/sync` | Shared event schemas, `SyncProvider`, the sync function's types (`Sync`, `SyncFn`) and helpers (`channels`, `mirror`, `into`, `render`) | server |
 | bins `board`, `vb` | The CLI, built only on `board()`. `vb` is a short alias, and `board` is the one `npx @vercel/board` runs | Node ≥ 22.18 |

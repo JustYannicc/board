@@ -70,6 +70,9 @@ To pass your own Chat SDK adapter instead of a connector, see
 other Chat SDK adapter syncs through
 [`chatSdk()`](./06-providers.md#any-chat-sdk-adapter).
 
+A connector for a service with no entry here brings its events to a function of
+your own, which writes what lands: see [Connect events](./09-connect.md).
+
 ## Sync functions
 
 A platform's first argument is its app: a connector name, or the options

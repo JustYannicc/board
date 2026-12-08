@@ -146,6 +146,27 @@ function createVerifier(options: {
   return { verify }
 }
 
+/**
+ * The claims of a token Vercel's issuer signed, whatever it was made out to: for a token that
+ * names no board, like the one Vercel Connect forwards a trigger with, which is its destination
+ * project's. Whoever asks checks what the claims say: nothing here does. A 401 for any other.
+ */
+export async function vercelClaims(token: string): Promise<Claims> {
+  let iss: string
+  try {
+    iss = String(decodeJwt(token).iss ?? '')
+  } catch {
+    throw unauthorized('malformed token')
+  }
+  if (!VERCEL_ISSUER.test(iss)) throw unauthorized(`untrusted issuer: ${iss || '(none)'}`)
+  try {
+    return (await jwtVerify(token, await keysFor(iss), { issuer: iss })).payload as Claims
+  } catch (error) {
+    if ((error as { status?: number }).status === 401) throw error
+    throw unauthorized(`invalid token: ${(error as Error).message}`)
+  }
+}
+
 const LOCAL_SUB = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/
 
 async function localPerson(token: string, local: NonNullable<OidcTokensOptions['local']>, audience: string): Promise<Principal> {

@@ -146,7 +146,12 @@ export abstract class SyncProvider<E extends ProviderEvent = ProviderEvent> {
    */
   mentionById(_id: string): string | null { return null }
   async fetchRoot(_thread: string): Promise<SyncRoot | null> { return null }
-  async fetchFile(_file: ExternalFile): Promise<Uint8Array | null> { return null }
+  /**
+   * A file's bytes, for the board to keep: fetched from the platform, or made from `raw`, the
+   * event that named the file as the inbox kept it, where the event itself is the file. Null for
+   * one the platform can't hand over.
+   */
+  async fetchFile(_file: ExternalFile, _raw?: unknown): Promise<Uint8Array | null> { return null }
   /** The platform's own link to an event's message, or null when it has none. */
   async permalink(_event: E): Promise<string | null> { return null }
   /**

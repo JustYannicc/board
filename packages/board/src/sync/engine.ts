@@ -535,12 +535,12 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
 
   /**
    * A platform message's files, onto the board: each is fetched through its
-   * adapter (Chat SDK's `rehydrateAttachment`, so any platform that has it works)
-   * and uploaded. A file that can't come over (too big, the platform refused)
+   * adapter (Chat SDK's `rehydrateAttachment`, so any platform that has it works),
+   * or made from the event itself (`raw`) where the event is the file, and uploaded. A file that can't come over (too big, the platform refused)
    * becomes a line in the text, and on a board that keeps no files, a line that
    * links it where it lives; a failed fetch retries the message a few times first.
    */
-  async function importFiles(platform: SyncProvider, files: ExternalFile[], attempt: number) {
+  async function importFiles(platform: SyncProvider, files: ExternalFile[], attempt: number, raw: unknown) {
     const attachments: Attachment[] = []
     const notes: string[] = []
     /** Why the board takes none of them, in its words, once it said so. */
@@ -556,7 +556,7 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
       }
       let data: Uint8Array
       try {
-        const fetched = await platform.fetchFile(file)
+        const fetched = await platform.fetchFile(file, raw)
         if (fetched === null) {
           notes.push(fileNote(file, `${platform.platform} can't hand it over`))
           continue
@@ -777,7 +777,7 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
       case 'message': {
         const existing = (await find({ thread: event.subthread ?? event.thread, message: event.message })).message
         if (existing !== null) return { root: rootId ?? existing, message: existing }
-        const { attachments, notes } = event.files?.length ? await importFiles(platform, event.files, meta.attempt) : { attachments: [], notes: [] }
+        const { attachments, notes } = event.files?.length ? await importFiles(platform, event.files, meta.attempt, raw) : { attachments: [], notes: [] }
         const links = await resolveLinks(platform, event.links ?? [], { thread: event.subthread ?? event.thread, message: event.message }, synced?.channel ?? channel, attachments.length)
         const base = {
           ...(links.length ? { links } : {}),

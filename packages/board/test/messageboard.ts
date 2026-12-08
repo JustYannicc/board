@@ -438,6 +438,8 @@ function fakeBoard(shared: Shared, boardId: string) {
   const scopeOf = (principal: Principal) => (shared.boardWideKeys || principal.type !== 'project' ? '' : principal.projectId)
   /** What a binding says of whose it is: its project, unless keys are the board's. */
   const projectOf = (principal: Principal) => (scopeOf(principal) ? { projectId: scopeOf(principal) } : {})
+  /** The biggest `raw` Vercel's API keeps with an inbox event. */
+  const INBOX_RAW_MAX_BYTES = 256 * 1024
   type InboxEntry = { id: string; eventId: string; thread: string; event?: unknown; raw?: unknown; pushedAt: number; attempts: number; lease?: string; leaseUntil?: number; retryAt?: number; done?: boolean }
   const inboxes = new Map<string, InboxEntry[]>()
 
@@ -2215,7 +2217,9 @@ function fakeBoard(shared: Shared, boardId: string) {
         for (const event of body.events as { id: string; thread: string; event?: unknown; raw?: unknown }[]) {
           if (!event.thread.startsWith(`${key}:`)) throw new Refused(400, 'invalid_inbox_event')
           if (inbox.some((entry) => entry.eventId === event.id)) continue
-          inbox.push({ id: `inb_${randomUUID()}`, eventId: event.id, thread: event.thread, event: event.event, raw: event.raw, pushedAt: now(), attempts: 0 })
+          // A `raw` over 256 KB as JSON is dropped, and its event kept without it.
+          const raw = event.raw !== undefined && Buffer.byteLength(JSON.stringify(event.raw)) > INBOX_RAW_MAX_BYTES ? undefined : event.raw
+          inbox.push({ id: `inb_${randomUUID()}`, eventId: event.id, thread: event.thread, event: event.event, raw, pushedAt: now(), attempts: 0 })
           queued++
         }
         return { ok: true, queued }
