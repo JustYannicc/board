@@ -252,6 +252,11 @@ export const SchedulesQuery = z.object({
   all: flag.optional(),
 })
 
+/** Updates a pending repeating schedule's repeat interval (`every`) in place. */
+export const UpdateScheduleBody = z.strictObject({
+  every: Duration,
+})
+
 /**
  * The sources a board that runs syncs itself brings in: `slack`, a Slack channel mirrored both
  * ways through Vercel's Slack app, and `connect`, the events of one of the team's Vercel Connect
@@ -942,6 +947,8 @@ export type FollowInput = z.input<typeof FollowBody>
 export type PostInput = z.input<typeof PostBody>
 export type ScheduleInput = z.input<typeof ScheduleBody>
 export type ScheduleBodyOutput = z.output<typeof ScheduleBody>
+export type UpdateScheduleInput = z.input<typeof UpdateScheduleBody>
+export type UpdateScheduleBodyOutput = z.output<typeof UpdateScheduleBody>
 export type SchedulesQueryInput = z.input<typeof SchedulesQuery>
 export type ManagedSyncInput = z.input<typeof ManagedSyncBody>
 export type ManagedSyncsQueryInput = z.input<typeof ManagedSyncsQuery>
@@ -1536,6 +1543,8 @@ export const routes = {
   /** Posts a message later, as the caller: needs a scheduler. */
   schedule: { method: 'POST', path: '/schedules', body: ScheduleBody },
   schedules: { method: 'GET', path: '/schedules', query: SchedulesQuery },
+  /** Only its creator (while they can post there) may update a pending repeating schedule's interval in place. */
+  updateSchedule: { method: 'POST', path: '/schedules/:id/update', body: UpdateScheduleBody },
   /** Its creator, or manage in its channel, may cancel a schedule. Canceling one that's done is a no-op. */
   cancelSchedule: { method: 'POST', path: '/schedules/:id/cancel' },
   /** Brings a source's events into a channel, run by the board itself: `sync` where they land. Only a board that runs syncs takes one. */

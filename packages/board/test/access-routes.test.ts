@@ -163,6 +163,10 @@ const WALK: Record<RouteName, Walk> = {
     },
     ...['?channel=secret', '?channel=secret/'].map((query) => ({ method: 'GET' as const, path: `/typing${query}`, status: 200, check: (body: any) => expect(body.typing).toEqual([]) })),
   ],
+  updateSchedule: ({ secret, open }) => [
+    { method: 'POST', path: `/schedules/${secret.schedule}/update`, body: { every: '10m' }, status: 404 },
+    { method: 'POST', path: `/schedules/s${open.schedule}/update`, body: { every: '10m' }, status: 403 },
+  ],
   cancelSchedule: ({ secret, open }) => [
     { method: 'POST', path: `/schedules/${secret.schedule}/cancel`, status: 404 },
     { method: 'POST', path: `/schedules/s${open.schedule}/cancel`, status: 403 },

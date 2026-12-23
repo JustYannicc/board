@@ -97,6 +97,7 @@ const reminder = await team.schedule({ re: '812' }, { text: '@ada friendly ping:
 const digest = await team.schedule('standup', { text: "what's everyone on today?", every: '1d', at: new Date('2026-10-09T12:00:00Z') })
 
 await team.schedules({ re: '812' })      // pending, oldest first; { all: true } for the rest
+await team.updateSchedule(digest.id, { every: '12h' }) // { schedule }
 await team.cancelSchedule(reminder.id)   // { schedule, canceled }
 ```
 
@@ -111,7 +112,10 @@ await team.cancelSchedule(reminder.id)   // { schedule, canceled }
   already posted. Downtime doesn't replay: the next send is the next slot after
   now, so a board that was down sends once rather than catching up on every
   missed slot.
-- **Vercel's board takes no files on a scheduled message yet:** those answer
+- **Changing `every` moves the next send to `now + every`.** Calling
+  `updateSchedule` with the same `every` is a no-op and leaves the next send
+  where it is.
+- **Vercel's board takes no files on a scheduled message or `updateSchedule` yet:** those answer
   501 `not_supported`.
 - **A board that keeps no schedules refuses.** `POST /schedules`, `schedule()`,
   and `vb schedule` answer 501 `no_scheduler`, and `vb` says it can't, with the

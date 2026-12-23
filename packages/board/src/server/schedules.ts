@@ -1,6 +1,6 @@
 import { idempotentId, reducer } from 'experimental-a2'
 import { consumer, createServer, type A2Scheduler, type A2Store, type ConsumerContext } from 'experimental-a2/server'
-import type { ScheduleBodyOutput, ScheduleView, SchedulesQueryOutput } from '../api/routes.ts'
+import type { ScheduleBodyOutput, ScheduleView, SchedulesQueryOutput, UpdateScheduleBodyOutput } from '../api/routes.ts'
 import { duration } from '../client/client.ts'
 import {
   SCHEDULES_SESSION,
@@ -13,7 +13,7 @@ import { authorize, type Access } from './access.ts'
 import { wroteAs, type Granted, type Known, type Principal } from './auth.ts'
 import { actorsReducer } from '../contract/reducers.ts'
 import type { ActorsState } from '../contract/folds.ts'
-import { badRequest, HttpError, notFound } from './errors.ts'
+import { badRequest, forbidden, HttpError, notFound } from './errors.ts'
 import { authorizePost, deploymentIdentity, type Identity, type WriteContext } from './writes.ts'
 import type { WriteOrigin } from './origin.ts'
 import { DroppedError } from './middleware.ts'
@@ -57,6 +57,8 @@ export type Schedule = {
   /** The last message it posted. */
   last: number | null
   canceled: { by: Author; reason: 'canceled' | 'thread_deleted' | 'dropped' | 'revoked' } | null
+  /** Log index of the last timing update, so takeovers re-arm schedules updated since the watermark. */
+  updated?: number
 }
 
 /**
@@ -115,12 +117,25 @@ export function foldSchedules(state: SchedulesState, event: ScheduleEvent): Sche
       schedule.canceled = { by: event.payload.by, reason: event.payload.reason }
       return state
     }
+    case 'schedule.updated': {
+      const schedule = state.byId[event.payload.id]
+      if (!schedule || schedule.next === null) return state
+      schedule.every = event.payload.every
+      schedule.next = event.payload.next
+      schedule.updated = event.index
+      return state
+    }
     case 'schedule.fired': {
       const schedule = state.byId[event.payload.id]
       if (!schedule || schedule.next === null || schedule.sent !== event.payload.n) return state
       schedule.sent++
       schedule.last = event.payload.message
-      schedule.next = event.payload.next
+      // A concurrent schedule.updated moved next while this send was in flight: keep its deadline unless times is reached.
+      if ((schedule.updated ?? 0) > (event.payload.from ?? 0)) {
+        if (schedule.times !== null && schedule.sent >= schedule.times) schedule.next = null
+      } else {
+        schedule.next = event.payload.next
+      }
       return state
     }
     case 'schedule.takeover':
@@ -137,7 +152,8 @@ export function foldSchedules(state: SchedulesState, event: ScheduleEvent): Sche
 
 export const schedulesReducer = reducer({
   contract: schedulesContract,
-  name: 'board.schedules.v2',
+  // v3 folds `schedule.updated`: a snapshot an older deployment made may have passed one by.
+  name: 'board.schedules.v3',
   initialState: { byId: {}, takeover: null } as SchedulesState,
 })
   .fold(foldSchedules)
@@ -266,7 +282,8 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
     // This send went out and the next isn't armed here: an attempt before this one stopped short of it,
     // or an earlier deployment made the send while this one took over, and armed the next where only it
     // hears. Arm it now: under its name, arming it again adds nothing.
-    if (schedule && schedule.sent === n + 1 && schedule.next !== null) return arm('next', id, n + 1, schedule.next)
+    if (schedule && schedule.sent === n + 1 && schedule.next !== null)
+      return arm(schedule.updated !== undefined ? `next-${schedule.updated}` : 'next', id, n + 1, schedule.next)
     // Canceled, done, or a stale timer for a send already made.
     if (!schedule || schedule.next !== at || schedule.sent !== n) return
     if (Date.now() < at - EARLY_MS) return arm('hop', id, n, at)
@@ -309,8 +326,16 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
       return
     }
     const next = nextSend(schedule, n, at, Date.now())
-    await record({ type: 'schedule.fired', payload: { id, n, message: posted, next } }, 'fired', String(id), String(n))
-    if (next !== null) await arm('next', id, n + 1, next)
+    await record(
+      { type: 'schedule.fired', payload: { id, n, message: posted, next, ...(schedule.updated !== undefined ? { from: schedule.updated } : {}) } },
+      'fired',
+      String(id),
+      String(n),
+    )
+    const { state: after } = await session.state(schedulesReducer, { through: 'latest' })
+    const current = after.byId[id]
+    if (current && current.next !== null)
+      await arm(current.updated !== undefined ? `next-${current.updated}` : 'next', id, current.sent, current.next)
   }
 
   /**
@@ -320,16 +345,18 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
   const arming = consumer({
     contract: schedulesContract,
     name: 'board-schedules',
-    types: ['schedule.created'],
+    types: ['schedule.created', 'schedule.updated'],
     lane: 'schedules',
     backfill: true,
   }).run(async (ctx) => {
     if (!options.scheduler) return
     // Latest, not through `schedule.created`: one that has sent since waits on a later send.
     const { state } = await ctx.session.state(schedulesReducer, { through: 'latest' })
-    const schedule = state.byId[ctx.event.index]
+    const id = ctx.event.type === 'schedule.created' ? ctx.event.index : ctx.event.payload.id
+    const schedule = state.byId[id]
     if (!schedule || schedule.next === null) return
-    await arm('first', schedule.id, schedule.sent, schedule.next)
+    const name = ctx.event.type === 'schedule.created' ? 'first' : `update-${ctx.event.index}`
+    await arm(name, schedule.id, schedule.sent, schedule.next)
   })
 
   /** Makes each due send, one schedule at a time. */
@@ -374,10 +401,16 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
     // scheduler's timers outlive the instance that armed them, which is what the watermark records.
     const durable = !(options.scheduler as { inProcess?: boolean } | undefined)?.inProcess
     const armed = durable ? (state.takeover!.armed ?? -1) : -1
-    const unarmed = Object.values(state.byId).filter((schedule) => schedule.id > armed && schedule.next !== null)
+    const unarmed = Object.values(state.byId).filter((schedule) => (schedule.updated ?? schedule.id) > armed && schedule.next !== null)
     // Nothing new since the last instance armed them: a read, and no timers or writes.
     if (durable && unarmed.length === 0 && state.takeover!.armed != null) return
-    for (const schedule of unarmed) await arm(`takeover-${since}`, schedule.id, schedule.sent, schedule.next!)
+    for (const schedule of unarmed)
+      await arm(
+        schedule.updated !== undefined ? `takeover-${since}-${schedule.updated}` : `takeover-${since}`,
+        schedule.id,
+        schedule.sent,
+        schedule.next!,
+      )
     if (!durable) return
     await session.append({
       type: 'schedule.takeover.armed',
@@ -524,6 +557,50 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
       if (created.next !== null) await arm('first', created.id, created.sent, created.next)
       const { state: actors } = await writes.session.state(actorsReducer)
       return { schedule: scheduleView(created, actors) }
+    },
+
+    /**
+     * Atomically updates a pending repeating schedule's interval (`every`) in place:
+     * only its creator while they can post there (403 for other readers, 404 where
+     * unreadable). Ended schedules return 409; the same `every` is a no-op.
+     */
+    async update(identity: Identity, id: number, body: UpdateScheduleBodyOutput): Promise<{ schedule: ScheduleView }> {
+      if (!writes) throw new Error('schedules used before the board bound them')
+      if (!options.scheduler) throw new HttpError(501, 'no_scheduler', "this board has no scheduler, so it can't send later")
+      const { state } = await session.state(schedulesReducer)
+      const missing = () => notFound(`schedule not found: s${id}`, 'schedule_not_found')
+      if (!state.byId[id]) throw missing()
+      const [schedule] = await placed([state.byId[id]])
+      if (!createdBy(schedule!, identity)) {
+        if (!identity.principal.access.readable(schedule!.channel)) throw missing()
+        throw forbidden('only its creator may update a schedule')
+      }
+      if (Object.keys(schedule!.labels).length > 0) authorize(identity.principal.access, 'label', schedule!.channel)
+      if (schedule!.next === null) throw new HttpError(409, 'schedule_ended', 'this schedule is already done or canceled')
+      if (schedule!.every === null) throw badRequest('only repeating schedules have an `every` interval to update')
+
+      const every = duration(body.every)
+      if (every < MIN_EVERY_MS) throw badRequest('`every` is at least 1m')
+      if (every > MAX_AHEAD_MS) throw badRequest('`every` is at most a year')
+      if (every === schedule!.every) {
+        const { state: actors } = await writes.session.state(actorsReducer)
+        return { schedule: scheduleView(schedule!, actors) }
+      }
+      const next = Date.now() + every
+      if (schedule!.until !== null && next > schedule!.until)
+        throw badRequest('the schedule stops before its next send')
+
+      const [row] = await session.append({
+        type: 'schedule.updated',
+        payload: { id, by: identity.author, every, next },
+      })
+      writes.reads.renames.landed()
+      const { state: after } = await session.state(schedulesReducer)
+      const updated = after.byId[id]!
+      if (updated.next === null) throw new HttpError(409, 'schedule_ended', 'this schedule is already done or canceled')
+      await arm(`update-${row!.index}`, updated.id, updated.sent, updated.next)
+      const { state: actors } = await writes.session.state(actorsReducer)
+      return { schedule: scheduleView({ ...updated, channel: schedule!.channel }, actors) }
     },
 
     /**

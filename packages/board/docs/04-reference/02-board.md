@@ -403,6 +403,7 @@ plain function.
 ```ts
 schedule(target: string | { re: string }, input: ScheduleOptions): Promise<ScheduleView>
 schedules(query?: { re?: string; channel?: string; by?: string; all?: boolean }): Promise<ScheduleView[]>
+updateSchedule(id: string, input: UpdateScheduleInput): Promise<{ schedule: ScheduleView }>
 cancelSchedule(id: string): Promise<{ schedule: ScheduleView; canceled: boolean }>
 ```
 
@@ -414,7 +415,8 @@ durations are `'30s'`, `'30m'`, `'12h'`, `'1d'`.
 
 ```ts
 const s = await team.schedule({ re: '812' }, { text: '@ada friendly ping: can you review?', in: '1d' })
-await team.schedule('ops', { text: 'standup', every: '1d', at: new Date('2026-10-09T09:00:00Z') })
+const d = await team.schedule('ops', { text: 'standup', every: '1d', at: new Date('2026-10-09T09:00:00Z') })
+await team.updateSchedule(d.id, { every: '12h' })
 await team.cancelSchedule(s.id)
 ```
 

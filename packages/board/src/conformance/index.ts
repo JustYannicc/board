@@ -1714,6 +1714,25 @@ const CHECKS: Check[] = [
     },
   },
   {
+    group: 'schedules',
+    name: 'updates a pending schedule cadence in place, and refuses to update a canceled one',
+    run: async (ctx) => {
+      const { root } = needRoot(ctx)
+      const schedule = await ctx.board.schedule({ re: root.id }, { text: 'conformance: cadence', labels: { kind: 'checkin' }, noSync: true, every: '1h' })
+      try {
+        const { schedule: updated } = await ctx.board.updateSchedule(schedule.id, { every: '20m' })
+        same(updated.id, schedule.id, 'the updated schedule keeps its id')
+        same(updated.every, 20 * 60_000, 'the updated schedule interval')
+        same(updated.labels.kind, 'checkin', 'the updated schedule preserves labels')
+        same(updated.state, 'pending', 'the updated schedule stays pending')
+        await ctx.board.cancelSchedule(schedule.id)
+        await rejects(ctx.board.updateSchedule(schedule.id, { every: '10m' }), 409, 'schedule_ended', 'updating a canceled schedule')
+      } finally {
+        await ctx.board.cancelSchedule(schedule.id).catch(() => {})
+      }
+    },
+  },
+  {
     group: 'tasks',
     name: 'starts a thread as a task, or makes one of a thread that was there: it reads as its thread, and board.task finds it',
     run: async (ctx) => {

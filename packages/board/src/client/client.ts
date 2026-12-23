@@ -38,6 +38,7 @@ import type {
   ManagedSyncView,
   ScheduleView,
   SchedulesQueryInput,
+  UpdateScheduleInput,
   TaskClaim,
   TasksPage,
   TasksQueryInput,
@@ -920,6 +921,9 @@ export function createBoardClient(options: ClientOptions) {
     /** Pending schedules (`all` for done and canceled too), oldest first. `re` is any message in a thread. */
     schedules: async (query: Omit<SchedulesQueryInput, 'all'> & { all?: boolean } = {}) =>
       (await call<{ schedules: ScheduleView[] }>('GET', `/schedules${queryString(query)}`)).schedules,
+    /** Updates a pending schedule's timing in place: yours, or any with manage in its channel. */
+    updateSchedule: (id: string, input: UpdateScheduleInput) =>
+      call<{ schedule: ScheduleView }>('POST', `/schedules/${path(id)}/update`, { body: input }),
     /** Stops a schedule: yours, or any with manage in its channel. `canceled` is false when it was already done or canceled. */
     cancelSchedule: (id: string) =>
       call<{ schedule: ScheduleView; canceled: boolean }>('POST', `/schedules/${path(id)}/cancel`, { body: {} }),

@@ -642,4 +642,119 @@ describe('scheduled messages', () => {
     const noScheduler = await plain('POST', '/schedules', { re: thread.message.id, text: 'later', in: '1h' })
     expect(noScheduler).toMatchObject({ status: 501, body: { error: { code: 'no_scheduler' } } })
   })
+
+  it('update cadence atomically in place without duplicating or firing stale timers', async () => {
+    const { julian, root, replies, advance } = await setup()
+    const created = (await julian('POST', '/schedules', { re: root.id, text: 'check wip', labels: { kind: 'checkin' }, every: '1h' })).body.schedule
+    expect(created).toMatchObject({ every: HOUR, next: new Date(T0 + HOUR).toISOString() })
+    await advance(10 * MINUTE)
+    const faster = await julian('POST', `/schedules/${created.id}/update`, { every: '20m' })
+    expect(faster.status).toBe(200)
+    expect(faster.body.schedule).toMatchObject({
+      id: created.id, text: 'check wip', labels: { kind: 'checkin' }, every: 20 * MINUTE, next: new Date(T0 + 30 * MINUTE).toISOString(), sent: 0, state: 'pending',
+    })
+    await advance(20 * MINUTE); expect(await replies()).toHaveLength(1)
+    await advance(20 * MINUTE); expect(await replies()).toHaveLength(2)
+    await advance(10 * MINUTE); expect(await replies()).toHaveLength(2)
+    const slower = await julian('POST', `/schedules/${created.id}/update`, { every: '2h' })
+    expect(slower.status).toBe(200)
+    expect(slower.body.schedule).toMatchObject({ id: created.id, every: 2 * HOUR, sent: 2, next: new Date(T0 + 3 * HOUR).toISOString() })
+    await advance(HOUR); expect(await replies()).toHaveLength(2)
+    await advance(HOUR); expect(await replies()).toHaveLength(3)
+    expect((await julian('GET', '/schedules')).body.schedules).toHaveLength(1)
+  })
+
+  it('serialize concurrent cadence updates without duplicating or reviving a canceled schedule', async () => {
+    const { julian, root, replies, advance } = await setup()
+    const created = (await julian('POST', '/schedules', { re: root.id, text: 'heartbeat', every: '1h' })).body.schedule
+    const [a, b] = await Promise.all([
+      julian('POST', `/schedules/${created.id}/update`, { every: '15m' }),
+      julian('POST', `/schedules/${created.id}/update`, { every: '30m' }),
+    ])
+    expect([a.status, b.status]).toEqual([200, 200])
+    const listed = (await julian('GET', '/schedules')).body.schedules
+    expect(listed).toHaveLength(1)
+    const winner = listed[0].every as number
+    expect([15 * MINUTE, 30 * MINUTE]).toContain(winner)
+    await advance(winner - MINUTE)
+    expect(await replies()).toHaveLength(0)
+    await advance(MINUTE)
+    expect(await replies()).toHaveLength(1)
+
+    expect((await julian('POST', `/schedules/${created.id}/cancel`)).body.canceled).toBe(true)
+    expect(await julian('POST', `/schedules/${created.id}/update`, { every: '10m' })).toMatchObject({ status: 409, body: { error: { code: 'schedule_ended' } } })
+    expect((await julian('GET', '/schedules')).body.schedules).toEqual([])
+    await advance(HOUR)
+    expect(await replies()).toHaveLength(1)
+  })
+
+  it('enforce access and validation on schedule updates', async () => {
+    const { board, julian, pi, root, advance } = await setup()
+    const repeating = (await julian('POST', '/schedules', { re: root.id, text: 'ping', labels: { kind: 'checkin' }, every: '30m', until: new Date(T0 + HOUR).toISOString() })).body.schedule
+    const once = (await julian('POST', '/schedules', { re: root.id, text: 'once', in: '30m' })).body.schedule
+    expect((await julian('POST', '/schedules/s999/update', { every: '10m' })).status).toBe(404)
+    expect((await julian('POST', `/schedules/${repeating.id}/update`, {})).status).toBe(400)
+    expect((await julian('POST', `/schedules/${repeating.id}/update`, { every: '10s' })).status).toBe(400)
+    expect((await julian('POST', `/schedules/${repeating.id}/update`, { every: '2h' })).status).toBe(400)
+    expect((await julian('POST', `/schedules/${once.id}/update`, { every: '15m' })).status).toBe(400)
+    expect((await pi('POST', `/schedules/${repeating.id}/update`, { every: '15m' })).status).toBe(403)
+    const julianNoLabel = fresh(board.fetch, 'u_julian', { 'x-board-can': 'dev=read,post' })
+    expect((await julianNoLabel('POST', `/schedules/${repeating.id}/update`, { every: '15m' })).status).toBe(403)
+    await advance(5 * MINUTE)
+    const same = await julian('POST', `/schedules/${repeating.id}/update`, { every: '30m' })
+    expect(same.status).toBe(200)
+    expect(same.body.schedule.next).toBe(repeating.next)
+  })
+
+  it('preserve an update that lands while a send is in flight and re-arm across takeovers', async () => {
+    const queue = fakeQueue()
+    let releaseSend!: () => void
+    let inFlight!: () => void
+    const entered = new Promise<void>((r) => (inFlight = r))
+    const held = new Promise<void>((r) => (releaseSend = r))
+    const board = testBoard({
+      scheduler: queue.scheduler,
+      middleware: [async ({ source, write, next }) => {
+        if (source.kind === 'schedule' && write.kind === 'post' && write.text === 'in-flight') { inFlight(); await held }
+        await next()
+      }],
+    })
+    const julian = fresh(board.fetch, 'u_julian', {})
+    const root = (await julian('POST', '/messages', { channel: 'dev', text: 'root' })).body.message
+    const created = (await julian('POST', '/schedules', { re: root.id, text: 'in-flight', every: '1h' })).body.schedule
+    const settle = () => new Promise((r) => setTimeout(r, 20))
+    await settle()
+    vi.setSystemTime(T0 + HOUR)
+    const firing = queue.fire()
+    await entered
+    expect((await julian('POST', `/schedules/${created.id}/update`, { every: '20m' })).status).toBe(200)
+    releaseSend!()
+    await firing
+    await settle()
+    expect((await julian('GET', '/schedules')).body.schedules[0]).toMatchObject({ id: created.id, sent: 1, every: 20 * MINUTE, next: new Date(T0 + HOUR + 20 * MINUTE).toISOString() })
+    vi.setSystemTime(T0 + HOUR + 20 * MINUTE)
+    await queue.fire()
+    await settle()
+    expect((await julian('GET', `/messages/${root.id}`)).body.replies).toHaveLength(2)
+
+    const store = memory()
+    const deploy = (id: string, q = fakeQueue()) => {
+      vi.stubEnv('VERCEL_DEPLOYMENT_ID', id)
+      const d = testBoard({ store, scheduler: q.scheduler })
+      vi.unstubAllEnvs()
+      return { queue: q, julian: fresh(d.fetch, 'u_julian', {}) }
+    }
+    const prev = deploy('dpl_prev')
+    const s = (await prev.julian('POST', '/schedules', { channel: 'dev', text: 'deploy-check', every: '1h' })).body.schedule
+    const active1 = deploy('dpl_active')
+    await active1.julian('GET', '/me')
+    await vi.waitFor(() => expect(active1.queue.timers).toHaveLength(1))
+    expect((await prev.julian('POST', `/schedules/${s.id}/update`, { every: '20m' })).status).toBe(200)
+    const active2 = deploy('dpl_active', active1.queue)
+    await active2.julian('GET', '/me')
+    await vi.waitFor(() => expect(active1.queue.timers).toHaveLength(2))
+    vi.setSystemTime(Date.now() + 20 * MINUTE)
+    await active1.queue.fire()
+    await vi.waitFor(async () => expect((await active2.julian('GET', '/messages?channel=dev')).body.messages.map((m: { text: string }) => m.text)).toEqual(['deploy-check']))
+  })
 })

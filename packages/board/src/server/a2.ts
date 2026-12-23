@@ -734,6 +734,11 @@ function build(options: A2Options, binding: BoardBinding) {
       const by = query.by === 'me' ? actor.id : query.by
       return { schedules: (await schedules.list({ ...query, ...(by !== undefined ? { by } : {}), ...(root !== undefined ? { root } : {}) }, visible)).map((schedule) => blindSchedule(schedule, principal.access, actor.id)) }
     },
+    async updateSchedule(caller, { id, ...body }) {
+      const identity = await identityOf(caller)
+      const answer = await schedules.update(identity, scheduleAt(id), body)
+      return { schedule: blindSchedule(answer.schedule, identity.principal.access, identity.actor.id) }
+    },
     async cancelSchedule(caller, { id }) {
       const identity = await identityOf(caller)
       const answer = await schedules.cancel(identity, scheduleAt(id))

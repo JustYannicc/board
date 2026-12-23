@@ -45,6 +45,7 @@ import {
   ManagedSyncBody,
   ManagedSyncsQuery,
   ScheduleBody,
+  UpdateScheduleBody,
   CreateGrantsBody,
   GrantBody,
   RevokeGrantBody,
@@ -184,6 +185,8 @@ async function inputOf(name: Method, request: Request, url: URL, params: Record<
       return RenameChannelBody.parse(await body())
     case 'schedule':
       return ScheduleBody.parse(await body())
+    case 'updateSchedule':
+      return { id, ...UpdateScheduleBody.parse(await body()) }
     case 'createSync':
       return ManagedSyncBody.parse(await body())
     case 'tasks':

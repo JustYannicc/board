@@ -74,6 +74,7 @@ import type {
   ScheduleBody,
   SchedulesQuery,
   ScheduleView,
+  UpdateScheduleBody,
   SchemaBody,
   SchemaView,
   SnoozeInboxItemBody,
@@ -155,6 +156,7 @@ export type Protocol = {
   label: { input: Id & Input<typeof LabelBody>; output: { ok: true } }
   schedule: { input: Input<typeof ScheduleBody>; output: { schedule: ScheduleView; mentions?: Mentioned[] } }
   schedules: { input: Input<typeof SchedulesQuery>; output: { schedules: ScheduleView[] } }
+  updateSchedule: { input: Id & Input<typeof UpdateScheduleBody>; output: { schedule: ScheduleView } }
   cancelSchedule: { input: Id; output: { schedule: ScheduleView; canceled: boolean } }
   createSync: { input: Input<typeof ManagedSyncBody>; output: { sync: ManagedSyncView } }
   syncs: { input: Input<typeof ManagedSyncsQuery>; output: { syncs: ManagedSyncView[] } }

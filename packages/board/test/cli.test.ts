@@ -1239,8 +1239,8 @@ describe('cli', () => {
       expect(partial.stdout).toContain(
         '\n\nschedules\n  skipped  schedules a reply, lists it, and cancels it\n           not kept here: this board has no scheduler, so it can\'t send later\n',
       )
-      // Schedules, and the three grants checks a board without team roles skips.
-      expect(partial.stdout).toMatch(/\n\n\d+ passed, 6 skipped\n$/)
+      // Schedules, and the four grants checks a board without team roles skips.
+      expect(partial.stdout).toMatch(/\n\n\d+ passed, 7 skipped\n$/)
     } finally {
       await unscheduled.close()
     }
