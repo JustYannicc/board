@@ -71,4 +71,5 @@ inbox's place there, and the inbox is then at `/inbox`.
 - `emoji.ts`, `mentions.ts`, and `logos.ts` are the page's own: the reactions it offers, how it
   reads mentions in a text, and the marks of the platforms a message came from.
 
-[Build a UI](../docs/03-guides/07-build-a-ui.md) walks through the calls it makes.
+[Build a UI](https://github.com/vercel/board/blob/main/packages/board/docs/03-guides/07-build-a-ui.md)
+walks through the calls it makes.
